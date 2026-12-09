@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 go build \
     -o /app/bin/exemplar .
 
 # Runtime stage: keep in step with Dockerfile.release.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # A fixed UID, so a host directory mounted at /app/data can be given to it
 # (chown 10001:10001).
