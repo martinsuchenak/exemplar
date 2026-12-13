@@ -1,14 +1,17 @@
 # Deployment
 
 exemplar runs as one server process with a SQLite database and a blob
-directory, both under `data/`. To anonymise real data it calls a Presidio
-Analyzer service. The repository ships three ways to run them together:
+directory, both under `data/`. It anonymises real data with its built-in
+detector; it can call a Presidio Analyzer service instead
+(`anonymiser.detector = "presidio"`, see
+[anonymisation.md](anonymisation.md#detectors)). The repository ships three
+ways to run it:
 
 | File | For |
 |------|-----|
 | [`Dockerfile`](../Dockerfile) | The exemplar image, on its own |
-| [`docker-compose.yml`](../docker-compose.yml) | exemplar and Presidio on one machine |
-| [`exemplar.nomad`](../exemplar.nomad) | exemplar and Presidio on a Nomad cluster |
+| [`docker-compose.yml`](../docker-compose.yml) | exemplar on one machine, with Presidio beside it if you choose |
+| [`exemplar.nomad`](../exemplar.nomad) | exemplar on a Nomad cluster, with Presidio beside it if you choose |
 
 Whatever runs it:
 
@@ -17,8 +20,8 @@ Whatever runs it:
 - **Plain HTTP.** exemplar has no TLS of its own. Both setups listen on
   this machine (or the cluster network) only; to share it, put a TLS proxy
   (Caddy, Traefik, nginx) in front.
-- **Presidio stays private.** Real data goes to it, so it is never
-  published: only exemplar reaches it.
+- **Presidio, if you run it, stays private.** Real data goes to it, so it is
+  never published: only exemplar reaches it.
 - **The anonymisation key** turns on ingest of real data and linked fakes.
   The anonymise tool works without it. Every fake is derived from it, so
   keep it safe and keep it the same: a new key means new fakes. See
@@ -27,8 +30,8 @@ Whatever runs it:
   too. Treat the volume and its backups accordingly.
 
 Configuration is `exemplar-config.toml` in the image, overridden by the
-environment variables in [cli.md](cli.md) (`SERVER_PORT`, `PRESIDIO_URL`,
-`MAX_INGEST_MB`…). The key comes from `EXEMPLAR_ANON_KEY` or a key file
+environment variables in [cli.md](cli.md) (`SERVER_PORT`, `ANON_DETECTOR`,
+`PRESIDIO_URL`, `MAX_INGEST_MB`…). The key comes from `EXEMPLAR_ANON_KEY` or a key file
 (`ANON_KEY_FILE`, mode 600).
 
 Size the server's memory for its uploads. An ingest or anonymise run holds
@@ -42,7 +45,7 @@ records with what they are built from. Keep `max_ingest_mb` and
 `max_concurrent_runs` small enough for the memory you give exemplar, or
 give it more.
 
-Give Presidio one worker per run. A run sends one detector call at a time,
+With Presidio, give it one worker per run. A run sends one detector call at a time,
 and one Presidio worker answers one call at a time, so with a single worker
 (Presidio's own default) every run waits on the others and more runs add
 nothing. Both setups give Presidio as many workers as exemplar holds runs
@@ -97,8 +100,8 @@ The server can instead go in `~/.config/exemplar/exemplar-config.toml`
 Real data in, reviewed fixtures out:
 
 ```bash
-# Ingest from this machine: the server anonymises with the Presidio beside
-# it, so the anonymisation key never leaves the deployment.
+# Ingest from this machine: the server anonymises, so the anonymisation key
+# never leaves the deployment.
 exemplar ingest inbox-2025 ./mail --batch inbox-2025-01
 
 # Review what is waiting: each fixture opens on this machine (an .eml in
@@ -172,8 +175,11 @@ published image with `cosign verify ghcr.io/martinsuchenak/exemplar:<version>
 
 ## Docker Compose
 
-`docker-compose.yml` runs exemplar and Presidio, with the database in a
-named volume.
+`docker-compose.yml` runs exemplar, with the database in a named volume, and
+Presidio beside it only with the `presidio` profile. A setup from before
+0.7 that relied on Compose starting Presidio now runs the native detector
+until you add the two settings below; the server's log names its detector at
+start.
 
 ```bash
 cp .env.example .env
@@ -195,9 +201,14 @@ with their defaults:
 | `EXEMPLAR_ANON_KEY` | empty | The anonymisation key; empty leaves ingest off |
 | `EXEMPLAR_MAX_INGEST_MB` | `200` | Largest upload one ingest or anonymise run accepts |
 | `EXEMPLAR_MAX_CONCURRENT_RUNS` | `4` | Most ingest and anonymise runs held at once, together |
+| `COMPOSE_PROFILES` | empty | `presidio` also runs Presidio |
+| `EXEMPLAR_PRESIDIO_URL` | empty | `http://presidio:3000` makes exemplar use it; empty uses the native detector |
 | `PRESIDIO_WORKERS` | `4` | Presidio's workers: keep it equal to the runs above (it cannot follow them, as `0` runs means no limit) |
 | `PRESIDIO_IMAGE` | `presidio-analyzer:2.2.362` | The version exemplar is tested against; change it only to one you have tested |
 
+To run Presidio, set both `COMPOSE_PROFILES=presidio` and
+`EXEMPLAR_PRESIDIO_URL=http://presidio:3000`; one without the other leaves
+Presidio idle or exemplar without a detector it can reach.
 Presidio takes a minute or two to load its model after it starts; until it
 is up, anonymising answers "the anonymiser's detector is unavailable; try
 again later" and everything else works.
@@ -252,14 +263,16 @@ See [backup-and-exchange.md](backup-and-exchange.md).
 
 ## Nomad
 
-`exemplar.nomad` runs one group: Presidio as a sidecar that starts first,
-and exemplar, sharing a bridge network so exemplar reaches Presidio on
+`exemplar.nomad` runs one group: exemplar, with the native detector by
+default. With `-var detector=presidio` it adds Presidio as a sidecar that
+starts first, sharing a bridge network so exemplar reaches it on
 `localhost:3000`. exemplar registers the `exemplar` service with Nomad's
 service discovery, with a `/health` check. It takes uploads of up to
-100 MiB (`MAX_INGEST_MB`) and holds `runs` of them at once (4 by default);
-Presidio gets a worker for each. Memory follows `runs`: 1 GiB per run for
-exemplar and 1.25 GiB plus 768 MiB per worker for Presidio, about 8.3 GiB
-together with 4 (`-var runs=2` asks for about 4.8 GiB). Raise
+100 MiB (`MAX_INGEST_MB`) and holds `runs` of them at once (4 by default).
+Memory follows `runs`: 1 GiB per run for exemplar, about 4 GiB with 4
+(`-var runs=2` asks for 2 GiB). With Presidio, it gets a worker for each
+run and 1.25 GiB plus 768 MiB per worker more, about 8.3 GiB together with
+4. Raise
 `MAX_INGEST_MB` only with exemplar's memory.
 
 The cluster needs:
@@ -292,7 +305,8 @@ nomad job run -var image=ghcr.io/martinsuchenak/exemplar:0.6.0 exemplar.nomad
 nomad alloc exec -task exemplar <alloc-id> exemplar bootstrap
 ```
 
-The job's variables are `image`, `presidio_image` (pin a tested version),
+The job's variables are `image`, `detector` (`native` or `presidio`),
+`presidio_image` (pin a tested version),
 `runs` (1 to 16) and `datacenters`. The key is read from the Nomad variable
 `nomad/jobs/exemplar` (item `anon_key`) into the task's environment; only
 this job and holders of a token that can read that variable see it.

@@ -37,7 +37,7 @@ func anonymiseCmd() *cli.Command {
 		Arguments: []cli.Argument{&cli.StringArg{Name: "file", Usage: "Files or directories, or - for stdin", Required: true}},
 		MaxArgs:   cli.UnlimitedArgs,
 		Flags: withClientFlags(append([]cli.Flag{
-			&cli.BoolFlag{Name: "local", Usage: "Run the anonymiser here, without a server (needs --presidio-url or --patterns-only)"},
+			&cli.BoolFlag{Name: "local", Usage: "Run the anonymiser here, without a server"},
 			&cli.StringFlag{Name: "profile", Usage: "Anonymisation profile (default: default)"},
 			&cli.StringFlag{Name: "output", Usage: "File to write one file's output to (default: stdout); never overwritten"},
 			&cli.StringFlag{Name: "out-dir", Usage: "Directory for several files' output, under their fake names; must be empty or new"},
@@ -47,7 +47,7 @@ func anonymiseCmd() *cli.Command {
 			&cli.BoolFlag{Name: "quiet", Usage: "Leave out the per-file summary on stderr"},
 			&cli.BoolFlag{Name: "check", Usage: "List on stderr what came through unchanged (addresses, long numbers, names): values in the output only"},
 			&cli.StringFlag{Name: "check-json", Usage: "Write that list as JSON to a new file, or - for stdout when the files go to --output or --out-dir"},
-			&cli.BoolFlag{Name: "patterns-only", Usage: "With --local, run without Presidio: names in prose are missed"},
+			&cli.BoolFlag{Name: "patterns-only", Usage: "Old name for --detector native (with --local)"},
 			&cli.BoolFlag{Name: "link-registry", Usage: "Fakes from the server's key and registry, as ingest makes (admin key)"},
 		}, anonymiserFlags()...)...),
 		Run: func(ctx context.Context, cmd *cli.Command) error {
@@ -182,6 +182,7 @@ func anonymiseLocally(ctx context.Context, cmd *cli.Command, req scrub.Request, 
 	}
 	svc, err := app.LocalAnonymiser(app.LocalConfig{
 		Key:          key,
+		DetectorKind: cmd.GetString("detector"),
 		PresidioURL:  cmd.GetString("presidio-url"),
 		PatternsOnly: cmd.GetBool("patterns-only"),
 		ProfilesDir:  cmd.GetString("anon-profiles-dir"),

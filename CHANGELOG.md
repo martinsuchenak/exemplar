@@ -9,6 +9,39 @@ version without one); see [docs/development.md](docs/development.md#releasing).
 
 ## [Unreleased]
 
+### Added
+
+- A built-in detector, so exemplar no longer needs Presidio.
+  `anonymiser.detector` (`--detector`, `ANON_DETECTOR`) is `native` or
+  `presidio`. Left empty, it is `presidio` when `anonymiser.presidio_url` is
+  set and `native` otherwise, so existing setups keep working. A server
+  with only an anonymisation key now ingests, and `anonymise --local`
+  needs no flags. A detector setting that does not fit (`presidio` without
+  a URL, `native` with one, an unknown name) stops the server at start.
+- Payment card numbers (Luhn check), IBANs (mod-97 check) and IPv4 and
+  IPv6 addresses are found by exemplar's own patterns, whatever the
+  detector. Only Presidio found them before.
+
+### Changed
+
+- `docker-compose.yml` runs Presidio only with the `presidio` profile
+  (`COMPOSE_PROFILES=presidio` and `EXEMPLAR_PRESIDIO_URL` in `.env`), and
+  `exemplar.nomad` only with `-var detector=presidio`. Without them,
+  exemplar runs on its own and needs no Presidio memory.
+- `--patterns-only` is now the old name for `--detector native`.
+
+### Upgrading
+
+- **Docker Compose and Nomad switch to the native detector** unless told
+  otherwise. To keep Presidio, add `COMPOSE_PROFILES=presidio` and
+  `EXEMPLAR_PRESIDIO_URL=http://presidio:3000` to `.env`, or run the job
+  with `-var detector=presidio`. The server logs its detector at every start
+  (`anonymiser detector=native ingest=true`), so check the log after
+  upgrading. Setups that set `anonymiser.presidio_url` (or `PRESIDIO_URL`)
+  themselves keep Presidio.
+- A server with an anonymisation key and no Presidio URL used to refuse
+  ingest; it now ingests with the native detector.
+
 ## [0.6.0] - 2026-11-10
 
 ### Changed

@@ -144,7 +144,7 @@ func (s *Service) ready(actor principal.Principal) error {
 		return fmt.Errorf("%w: ingesting real data needs an admin key", apperr.ErrForbidden)
 	}
 	if s.cfg == nil || !s.cfg.Key.Valid() || s.cfg.Detector == nil {
-		return fmt.Errorf("%w: the anonymiser is not configured on this server (anonymiser.key_file and anonymiser.presidio_url)", apperr.ErrInvalid)
+		return fmt.Errorf("%w: the anonymiser is not configured on this server (anonymiser.key_file)", apperr.ErrInvalid)
 	}
 	return nil
 }

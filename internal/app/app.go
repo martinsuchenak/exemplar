@@ -44,14 +44,17 @@ type Config struct {
 	// server holds at once, together, and separately how many record
 	// generations; 0 means no limit.
 	MaxConcurrentRuns int
-	// AnonKey is the anonymisation secret; with PresidioURL (or
-	// AnonDetector) it enables ingest of real data, and linked fakes in the
-	// anonymise tool.
+	// AnonKey is the anonymisation secret; it enables ingest of real data,
+	// and linked fakes in the anonymise tool.
 	AnonKey []byte
+	// Detector names the detector (anonymiser.detector): "native", the
+	// default, or "presidio". Empty picks Presidio when PresidioURL is set
+	// (see anonymise.NewDetector).
+	Detector string
 	// PresidioURL is the Presidio Analyzer service, e.g.
-	// http://localhost:3000. On its own it enables the anonymise tool.
+	// http://localhost:3000.
 	PresidioURL string
-	// AnonDetector replaces Presidio; tests use it.
+	// AnonDetector replaces the configured detector; tests use it.
 	AnonDetector anonymise.Detector
 	// NoMigrate opens an existing database without migrating it, and fails
 	// unless its schema matches this build. For commands that run beside a
@@ -129,6 +132,11 @@ func Open(ctx context.Context, log logger.Logger, cfg Config) (*App, error) {
 		_ = conn.Close()
 		return nil, err
 	}
+	if log != nil {
+		// Said at every start, so an upgrade that changes the detector (a
+		// deployment that no longer passes a Presidio URL) shows in the log.
+		log.Info("anonymiser", "detector", anonymise.DetectorName(scrubCfg.Detector), "ingest", ingestCfg != nil)
+	}
 	runs := runlimit.New(cfg.MaxConcurrentRuns)
 	return &App{
 		conn:     conn,
@@ -149,10 +157,10 @@ func Open(ctx context.Context, log logger.Logger, cfg Config) (*App, error) {
 	}, nil
 }
 
-// anonymiserConfig builds the ingest setup, nil unless both a key and a
-// detector are configured (ingest then reports that it is not configured),
-// and the anonymise tool's, which needs only a detector: its fakes come from
-// a key made for each run, and the server's key only for linked fakes.
+// anonymiserConfig builds the ingest setup, nil unless a key is configured
+// (ingest then reports that it is not configured), and the anonymise tool's,
+// which needs only the detector, always present: its fakes come from a key
+// made for each run, and the server's key only for linked fakes.
 func anonymiserConfig(cfg Config) (*ingest.Config, *scrub.Config, error) {
 	profiles, err := anonymise.LoadProfiles(cfg.AnonProfilesDir)
 	if err != nil {
@@ -165,11 +173,13 @@ func anonymiserConfig(cfg Config) (*ingest.Config, *scrub.Config, error) {
 		}
 	}
 	detector := cfg.AnonDetector
-	if detector == nil && cfg.PresidioURL != "" {
-		detector = anonymise.NewPresidio(cfg.PresidioURL)
+	if detector == nil {
+		if detector, err = anonymise.NewDetector(cfg.Detector, cfg.PresidioURL); err != nil {
+			return nil, nil, err
+		}
 	}
 	scrubCfg := &scrub.Config{Detector: detector, Profiles: profiles, Key: key}
-	if !key.Valid() || detector == nil {
+	if !key.Valid() {
 		return nil, scrubCfg, nil
 	}
 	return &ingest.Config{Key: key, Detector: detector, Profiles: profiles}, scrubCfg, nil
@@ -180,11 +190,14 @@ func anonymiserConfig(cfg Config) (*ingest.Config, *scrub.Config, error) {
 type LocalConfig struct {
 	// Key keeps fakes the same across runs; empty makes one per run.
 	Key []byte
+	// DetectorKind names the detector, as Config.Detector does.
+	DetectorKind string
 	// PresidioURL is the Presidio Analyzer service.
 	PresidioURL string
-	// PatternsOnly runs without Presidio: the patterns and known names only.
+	// PatternsOnly is the old name for DetectorKind "native", kept for
+	// --patterns-only.
 	PatternsOnly bool
-	// Detector replaces Presidio; tests use it.
+	// Detector replaces the configured detector; tests use it.
 	Detector anonymise.Detector
 	// ProfilesDir holds extra anonymisation profiles (*.toml).
 	ProfilesDir string
@@ -192,15 +205,19 @@ type LocalConfig struct {
 
 // LocalAnonymiser returns the anonymise tool without a database or server.
 func LocalAnonymiser(cfg LocalConfig) (*scrub.Service, error) {
-	if cfg.PatternsOnly && cfg.PresidioURL != "" {
-		return nil, fmt.Errorf("give either a Presidio URL or patterns only, not both")
+	kind := cfg.DetectorKind
+	if cfg.PatternsOnly {
+		if cfg.PresidioURL != "" {
+			return nil, fmt.Errorf("give either a Presidio URL or patterns only, not both")
+		}
+		if kind != "" && kind != anonymise.DetectorNative {
+			return nil, fmt.Errorf("--patterns-only is the native detector; it cannot be used with detector %q", kind)
+		}
+		kind = anonymise.DetectorNative
 	}
-	_, scrubCfg, err := anonymiserConfig(Config{AnonKey: cfg.Key, PresidioURL: cfg.PresidioURL, AnonDetector: cfg.Detector, AnonProfilesDir: cfg.ProfilesDir})
+	_, scrubCfg, err := anonymiserConfig(Config{AnonKey: cfg.Key, Detector: kind, PresidioURL: cfg.PresidioURL, AnonDetector: cfg.Detector, AnonProfilesDir: cfg.ProfilesDir})
 	if err != nil {
 		return nil, err
-	}
-	if cfg.PatternsOnly && scrubCfg.Detector == nil {
-		scrubCfg.Detector = anonymise.PatternsOnly{}
 	}
 	return scrub.NewLocal(scrubCfg), nil
 }

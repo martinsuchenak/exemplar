@@ -1,7 +1,7 @@
 # exemplar
 
 A library of test fixtures: synthetic emails, documents and records about a
-registry of fake people, and real ones anonymised through Presidio and
+registry of fake people, and real ones anonymised by its built-in detector (or Presidio) and
 reviewed in quarantine before use. Served over a REST API, a read-only MCP
 server and a CLI.
 
@@ -28,8 +28,8 @@ server and a CLI.
 ├── build/                   # Build information
 ├── exemplar-config.toml     # Configuration file
 ├── Dockerfile               # Docker build file
-├── docker-compose.yml       # exemplar and Presidio on one machine
-├── exemplar.nomad           # exemplar and Presidio on Nomad
+├── docker-compose.yml       # exemplar on one machine (Presidio optional)
+├── exemplar.nomad           # exemplar on Nomad (Presidio optional)
 └── Taskfile.yml             # Task runner
 ```
 
@@ -75,7 +75,7 @@ docker pull ghcr.io/martinsuchenak/exemplar:latest        # linux/amd64, linux/a
 
 Or download an archive for Linux, macOS or Windows from the
 [releases](https://github.com/martinsuchenak/exemplar/releases); each is
-signed and has an SBOM. To deploy it with Presidio, see
+signed and has an SBOM. To deploy it, see
 [docs/deployment.md](docs/deployment.md).
 
 ## Quick Start
@@ -105,7 +105,7 @@ curl -H "X-API-Key: $EXEMPLAR_API_KEY" http://localhost:8080/api/v1/me
 `bootstrap` opens the database directly, so it only works on the host or inside
 the container (`docker exec`). It refuses to run once an admin exists.
 
-To deploy it with Presidio, use `docker compose up -d --build` or the Nomad
+To deploy it, use `docker compose up -d --build` or the Nomad
 job `exemplar.nomad`; see [docs/deployment.md](docs/deployment.md).
 
 Back up with `exemplar backup --output FILE` (also host-only, safe while the
@@ -128,7 +128,9 @@ Configuration is loaded from `exemplar-config.toml`, in the current directory or
 | `storage.max_ingest_mb` | `MAX_INGEST_MB` | `200` | Largest ingest request (0 for no limit) |
 | `storage.max_import_mb` | `MAX_IMPORT_MB` | `2048` | Largest import archive (0 for no limit) |
 | `anonymiser.key_file` | `ANON_KEY_FILE` | | Anonymisation key file, mode 600; or the key in `EXEMPLAR_ANON_KEY` |
-| `anonymiser.presidio_url` | `PRESIDIO_URL` | | Presidio Analyzer, e.g. `http://localhost:3000`; with a key, turns ingest on |
+| `anonymiser.key_file` (above) | | | With a key, ingest is on |
+| `anonymiser.detector` | `ANON_DETECTOR` | `native` | `native` (built in) or `presidio`; empty picks `presidio` when a Presidio URL is set |
+| `anonymiser.presidio_url` | `PRESIDIO_URL` | | Presidio Analyzer, e.g. `http://localhost:3000`, for the `presidio` detector |
 | `anonymiser.profiles_dir` | `ANON_PROFILES_DIR` | | Extra anonymisation profiles (`*.toml`) |
 | `mcp.enabled` | `MCP_ENABLED` | `true` | Read-only MCP endpoint at `/mcp` on the server port |
 | `client.server` | `EXEMPLAR_SERVER` | `http://localhost:8080` | Server the remote CLI commands call |

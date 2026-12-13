@@ -1,4 +1,5 @@
-# exemplar on Nomad, with the Presidio Analyzer it anonymises with. See
+# exemplar on Nomad. It anonymises with its built-in detector, or with
+# -var detector=presidio alongside the Presidio Analyzer. See
 # docs/deployment.md.
 #
 #   nomad var put nomad/jobs/exemplar anon_key=$(openssl rand -hex 32)   # optional
@@ -20,6 +21,17 @@ variable "image" {
   default     = "ghcr.io/martinsuchenak/exemplar:latest"
 }
 
+variable "detector" {
+  type        = string
+  description = "native (built in, no other task) or presidio (runs the Presidio Analyzer alongside)"
+  default     = "native"
+
+  validation {
+    condition     = contains(["native", "presidio"], var.detector)
+    error_message = "detector must be native or presidio."
+  }
+}
+
 variable "presidio_image" {
   type        = string
   description = "The Presidio Analyzer image: the version exemplar is tested against, or another you have tested"
@@ -28,7 +40,7 @@ variable "presidio_image" {
 
 variable "runs" {
   type        = number
-  description = "Ingest and anonymise runs exemplar holds at once. Presidio gets one worker for each, and both tasks' memory follows: about 1 GiB per run for exemplar (uploads of up to 100 MiB) and 768 MiB per worker for Presidio"
+  description = "Ingest and anonymise runs exemplar holds at once. exemplar's memory follows, about 1 GiB per run (uploads of up to 100 MiB); with Presidio, it gets one worker for each, at 768 MiB per worker"
   default     = 4
 
   validation {
@@ -51,7 +63,7 @@ job "exemplar" {
     count = 1
 
     network {
-      # The tasks share it, so exemplar reaches Presidio on localhost.
+      # The tasks share it, so exemplar reaches Presidio (if run) on localhost.
       mode = "bridge"
       port "http" {
         to = 8080
@@ -77,31 +89,36 @@ job "exemplar" {
       }
     }
 
-    # Presidio starts first and runs alongside. It is not published: only
-    # exemplar can reach it.
-    task "presidio" {
-      driver = "docker"
+    # With detector = "presidio", Presidio starts first and runs alongside.
+    # It is not published: only exemplar can reach it.
+    dynamic "task" {
+      for_each = var.detector == "presidio" ? ["presidio"] : []
+      labels   = ["presidio"]
 
-      lifecycle {
-        hook    = "prestart"
-        sidecar = true
-      }
+      content {
+        driver = "docker"
 
-      config {
-        image = var.presidio_image
-      }
+        lifecycle {
+          hook    = "prestart"
+          sidecar = true
+        }
 
-      env {
-        # The default 30s worker timeout kills the worker while the model loads.
-        GUNICORN_CMD_ARGS = "--timeout 300"
-        # One worker answers one request at a time, and each loads its own
-        # model, so memory grows with them.
-        WORKERS = var.runs
-      }
+        config {
+          image = var.presidio_image
+        }
 
-      resources {
-        cpu    = 500 + 500 * var.runs
-        memory = 1280 + 768 * var.runs
+        env {
+          # The default 30s worker timeout kills the worker while the model loads.
+          GUNICORN_CMD_ARGS = "--timeout 300"
+          # One worker answers one request at a time, and each loads its own
+          # model, so memory grows with them.
+          WORKERS = var.runs
+        }
+
+        resources {
+          cpu    = 500 + 500 * var.runs
+          memory = 1280 + 768 * var.runs
+        }
       }
     }
 
@@ -119,7 +136,8 @@ job "exemplar" {
       }
 
       env {
-        PRESIDIO_URL = "http://localhost:3000"
+        ANON_DETECTOR = var.detector
+        PRESIDIO_URL  = var.detector == "presidio" ? "http://localhost:3000" : ""
         # An ingest or anonymise run holds its upload in memory and parsing
         # takes several times more, so these and the memory below go
         # together: a run of up to 100 MiB fits in 1 GiB.

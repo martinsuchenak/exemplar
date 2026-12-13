@@ -1,9 +1,12 @@
-# exemplar and the Presidio Analyzer it anonymises with. See
-# docs/deployment.md.
+# exemplar, which anonymises with its built-in detector, and optionally the
+# Presidio Analyzer. See docs/deployment.md.
 #
 #   cp .env.example .env    # then fill it in
 #   docker compose up -d --build
 #   docker compose exec exemplar exemplar bootstrap
+#
+# Presidio runs only with the presidio profile: set COMPOSE_PROFILES=presidio
+# and EXEMPLAR_PRESIDIO_URL=http://presidio:3000 in .env.
 #
 # Settings come from .env (git ignores it); every one has a default.
 name: exemplar
@@ -20,23 +23,29 @@ services:
       # Only this machine by default; put a TLS proxy in front to share it.
       - "${EXEMPLAR_BIND:-127.0.0.1}:${EXEMPLAR_PORT:-8080}:8080"
     environment:
-      PRESIDIO_URL: http://presidio:3000
+      # Empty uses the built-in detector; http://presidio:3000 (with the
+      # presidio profile) uses Presidio.
+      PRESIDIO_URL: ${EXEMPLAR_PRESIDIO_URL:-}
       # Turns on ingest of real data and linked fakes; empty leaves them off
       # (the anonymise tool works without it). Set it in .env only.
       EXEMPLAR_ANON_KEY: ${EXEMPLAR_ANON_KEY:-}
       MAX_INGEST_MB: ${EXEMPLAR_MAX_INGEST_MB:-200}
-      # A run sends one detector call at a time, so keep this and Presidio's
-      # PRESIDIO_WORKERS equal. (0 here means no limit, which no worker
-      # count matches, so the two are set apart.)
+      # With Presidio, a run sends one detector call at a time, so keep this
+      # and Presidio's PRESIDIO_WORKERS equal. (0 here means no limit, which
+      # no worker count matches, so the two are set apart.)
       MAX_CONCURRENT_RUNS: ${EXEMPLAR_MAX_CONCURRENT_RUNS:-4}
     volumes:
       - exemplar-data:/app/data
     depends_on:
-      - presidio
+      presidio:
+        condition: service_started
+        # Only when the presidio profile is on.
+        required: false
     # serve lets requests in flight finish for up to 30 seconds.
     stop_grace_period: 35s
 
   presidio:
+    profiles: [presidio]
     image: ${PRESIDIO_IMAGE:-mcr.microsoft.com/presidio-analyzer:2.2.362}
     restart: unless-stopped
     environment:

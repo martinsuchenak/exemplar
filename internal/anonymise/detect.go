@@ -263,6 +263,8 @@ var patterns = []struct {
 	{EntityTFN, digitRun, 0, validTFN},
 	{EntityMedicare, regexp.MustCompile(`(?i)\bmedicare(?:\s+card)?(?:\s*(?:no\.?|number|#))?\s*[:.]?\s*(\d(?:[\s-]?\d){9,10})\b`), 1, nil},
 	{EntityMedicare, digitRun, 0, validMedicare},
+	// Card numbers, IBANs and IP addresses are found by extraSpans
+	// (numbers.go), which can shorten a match or look either side of it.
 	// Bank details by their labels: "BSB: 062-000", "Account No. 1234 5678",
 	// "Account Number 987 654 321", "A/C #12345678".
 	{EntityBankAccount, regexp.MustCompile(`(?i)\bBSB(?:\s*(?:No\.?|Number|#))?\s*[:.]?\s*(\d{3}[\s-]?\d{3})\b`), 1, nil},
@@ -485,7 +487,7 @@ func patternSpans(text string) []Span {
 			}
 		}
 	}
-	return spans
+	return append(spans, extraSpans(text)...)
 }
 
 // found collects detected values for one message, each with its entity type.

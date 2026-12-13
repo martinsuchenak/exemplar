@@ -478,7 +478,7 @@ paths:
         server's key and registry instead, as ingest does. The response never
         holds original data. One run at a time per key (429 otherwise,
         before the body is read).
-        Answers 400 when the server has no Presidio configured.
+        Answers 400 when the server has no detector configured.
       operationId: anonymiseFiles
       parameters:
         - { name: name, in: query, schema: { type: string }, description: "The file's name, whose extension picks the format (raw body only)" }

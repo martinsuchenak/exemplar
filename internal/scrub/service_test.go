@@ -3,6 +3,7 @@ package scrub_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -223,10 +224,20 @@ func TestAnonymiseRules(t *testing.T) {
 		t.Errorf("max bytes = %d", a.Scrub.MaxBytes())
 	}
 
-	// A server with no Presidio has no tool, even with a key.
+	// A server with no Presidio anonymises with the native detector.
 	plain := testutil.NewAppWith(t, func(c *app.Config) { c.AnonKey = anonymisetest.Key })
 	padmin := testutil.Admin(t, plain)
-	if _, err := plain.Scrub.Anonymise(ctx, padmin, scrub.Request{}, one); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "not configured") {
+	if res, err := plain.Scrub.Anonymise(ctx, padmin, scrub.Request{}, one); err != nil || len(res.Files) != 1 {
+		t.Errorf("native detector = %+v, %v", res, err)
+	}
+	// One whose detector setting is wrong does not start.
+	if _, err := app.Open(ctx, nil, app.Config{DBPath: filepath.Join(t.TempDir(), "x.db"), BlobDir: t.TempDir(), Detector: "presidio"}); err == nil || !strings.Contains(err.Error(), "presidio_url") {
+		t.Errorf("presidio without a URL err = %v", err)
+	}
+	// With no detector at all (only reachable by building the service
+	// directly), the tool says it is not configured.
+	bare := scrub.NewService(nil, nil, nil, nil, 0, nil, nil)
+	if _, err := bare.Anonymise(ctx, padmin, scrub.Request{}, one); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "not configured") {
 		t.Errorf("unconfigured err = %v", err)
 	}
 }
@@ -405,8 +416,16 @@ func TestReserveClaimsTheRun(t *testing.T) {
 	if _, err := newApp(t, false, 0).Scrub.Reserve(principal.Principal{}); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("no read scope err = %v", err)
 	}
-	unconfigured := testutil.NewAppWith(t, func(*app.Config) {})
-	if _, err := unconfigured.Scrub.Reserve(testutil.Admin(t, unconfigured)); !errors.Is(err, apperr.ErrInvalid) {
+	// A server with nothing configured has the native detector.
+	plain := testutil.NewAppWith(t, func(*app.Config) {})
+	padmin := testutil.Admin(t, plain)
+	if run, err := plain.Scrub.Reserve(padmin); err != nil {
+		t.Errorf("native detector err = %v", err)
+	} else {
+		run.Close()
+	}
+	unconfigured := scrub.NewService(nil, nil, nil, nil, 0, nil, nil)
+	if _, err := unconfigured.Reserve(padmin); !errors.Is(err, apperr.ErrInvalid) {
 		t.Errorf("unconfigured err = %v", err)
 	}
 }
@@ -449,12 +468,17 @@ func TestLocalMode(t *testing.T) {
 	if string(x.Files[0].Data) != string(y.Files[0].Data) {
 		t.Error("local runs with one key file differ")
 	}
-	// No detector: say how to get one.
+	// Nothing configured: the native detector.
 	bare, _ := app.LocalAnonymiser(app.LocalConfig{})
-	if _, err := bare.Anonymise(ctx, principal.Principal{}, scrub.Request{}, files()[:1]); err == nil || !strings.Contains(err.Error(), "--patterns-only") {
+	if _, err := bare.Anonymise(ctx, principal.Principal{}, scrub.Request{}, files()[:1]); err != nil {
+		t.Errorf("native detector err = %v", err)
+	}
+	// With no detector at all (only reachable by building the service
+	// directly), say so.
+	if _, err := scrub.NewLocal(&scrub.Config{}).Anonymise(ctx, principal.Principal{}, scrub.Request{}, files()[:1]); err == nil || !strings.Contains(err.Error(), "no detector") {
 		t.Errorf("no detector err = %v", err)
 	}
-	// Patterns only still catches addresses and numbers, and header names.
+	// The native detector still catches addresses and numbers, and header names.
 	po, _ := app.LocalAnonymiser(app.LocalConfig{PatternsOnly: true})
 	out, err := po.Anonymise(ctx, principal.Principal{}, scrub.Request{}, files()[:2])
 	if err != nil {

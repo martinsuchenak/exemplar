@@ -59,13 +59,13 @@ ingest.Service ─> admin check, dataset.Service.Authorize (write, quarantine on
                ─> anonymise.Engine.Prepare (every file in the batch: an email's address headers,
                                             the names detected in a document)
                ─> anonymise.Engine.Anonymise (each file through its format's handler;
-                                              email: mimetree, Presidio, patterns, synth)
+                                              email: mimetree, detector, patterns, synth)
                ─> fixture.Service.Create (each email: blob, provenance, people, audit)
                ─> audit (fixture.ingest)
 ```
 
-`anonymise` reaches storage only through its `Registry` interface and Presidio
-only through its `Detector` interface, so it is tested with in-memory fakes.
+`anonymise` reaches storage only through its `Registry` interface and its
+detector (native or Presidio) only through its `Detector` interface, so it is tested with in-memory fakes.
 Each file format has a handler in `internal/anonymise/format.go`, which
 finds the people in a file and writes it back with the fakes in it. Every
 handler shares the engine's detection, fakes and registry, so a person gets
@@ -87,8 +87,9 @@ each text object holding a match with one in a standard font at the same
 place. pdfcpu (`pdfcpu.go`) then rewrites the strings outside the pages'
 drawing and drops what no rule knows, working only on what PDFium wrote,
 and the result is opened again and checked.
-`app.Open` builds the anonymiser from the key, Presidio URL and profiles; with
-no key or no Presidio URL, ingest reports that it is not configured. See
+`app.Open` builds the anonymiser from the key, the detector setting
+(`anonymise.NewDetector`: native, or Presidio at its URL) and profiles; with
+no key, ingest reports that it is not configured. See
 [anonymisation.md](anonymisation.md).
 
 The anonymise tool runs the same engine and stores nothing:
@@ -102,7 +103,7 @@ scrub.Service ─> read-scope check; link_registry: admin check
               ─> audit (file.anonymise), counts only
 ```
 
-It needs only Presidio: unlinked fakes use a key made per request, so a
+It needs only the detector, which a server always has: unlinked fakes use a key made per request, so a
 server without an anonymisation key still offers it. `app.LocalAnonymiser`
 builds the same service with no database for `anonymise --local`, which then
 skips the key check, the per-key limit and the audit log.
@@ -168,7 +169,7 @@ bytes over SMTP. That package only talks SMTP: no storage, no access decisions.
 | `internal/client` | Typed REST client; remote CLI commands use it. Errors unwrap to `apperr` kinds. |
 | `internal/scrub` | The anonymise tool: files in, anonymised files out, nothing stored. Runs in the server (any key, unlinked fakes unless an admin links) and in the CLI's `--local` mode (`app.LocalAnonymiser`, no database). |
 | `internal/ingest` | Takes real emails and documents into quarantine: access checks, the anonymiser, storing fixtures, the dry-run report. |
-| `internal/anonymise` | The anonymisation engine: one handler per file format (email, and the document formats), detection (Presidio client and patterns), keyed pseudonyms, MIME rewriting, profiles. No database; `anonymisetest` has a fake detector. |
+| `internal/anonymise` | The anonymisation engine: one handler per file format (email, and the document formats), detection (patterns, the native detector and the Presidio client), keyed pseudonyms, MIME rewriting, profiles. No database; `anonymisetest` has a fake detector. |
 | `internal/archive` | The archive format shared by export/import and backup/restore; rejects unexpected entries and blobs that do not match their hash. |
 | `internal/exchange` | Exports datasets to archives and imports them, through the dataset, fixture and person services. |
 | `internal/backup` | Host-only backup (database snapshot plus contents) and restore (staged, checked, swapped in). |

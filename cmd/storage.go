@@ -49,6 +49,12 @@ func anonymiserFlags() []cli.Flag {
 			EnvVars:    []string{"ANON_KEY_FILE"},
 		},
 		&cli.StringFlag{
+			Name:       "detector",
+			Usage:      "Detector for names and other personal data: native (built in, the default) or presidio",
+			ConfigPath: []string{"anonymiser.detector"},
+			EnvVars:    []string{"ANON_DETECTOR"},
+		},
+		&cli.StringFlag{
 			Name:       "presidio-url",
 			Usage:      "Presidio Analyzer URL, e.g. http://localhost:3000",
 			ConfigPath: []string{"anonymiser.presidio_url"},
@@ -126,6 +132,7 @@ func openServerApp(ctx context.Context, cmd *cli.Command, log logger.Logger) (*a
 		MaxImportBytes:    int64(cmd.GetInt("max-import-mb")) << 20,
 		MaxConcurrentRuns: cmd.GetInt("max-concurrent-runs"),
 		AnonKey:           key,
+		Detector:          cmd.GetString("detector"),
 		PresidioURL:       cmd.GetString("presidio-url"),
 		AnonProfilesDir:   cmd.GetString("anon-profiles-dir"),
 		RecordSchemasDir:  cmd.GetString("record-schemas-dir"),

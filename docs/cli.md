@@ -69,12 +69,14 @@ those in flight finish for up to 30 seconds, and closes the database.
 | `--server-port` | `SERVER_PORT` | `server.port` | `8080` |
 | `--mcp` | `MCP_ENABLED` | `mcp.enabled` | `true`: the MCP endpoint at `/mcp` on the server port (`--mcp=false` turns it off; see [mcp.md](mcp.md)) |
 | `--anon-key-file` | `ANON_KEY_FILE` | `anonymiser.key_file` | none; or the key itself in `EXEMPLAR_ANON_KEY` |
-| `--presidio-url` | `PRESIDIO_URL` | `anonymiser.presidio_url` | none |
+| `--detector` | `ANON_DETECTOR` | `anonymiser.detector` | `native`; or `presidio` (see [anonymisation.md](anonymisation.md#detectors)) |
+| `--presidio-url` | `PRESIDIO_URL` | `anonymiser.presidio_url` | none; needed by the `presidio` detector, and picks it when `--detector` is not given |
 | `--anon-profiles-dir` | `ANON_PROFILES_DIR` | `anonymiser.profiles_dir` | none: built-in profiles only |
 | `--record-schemas-dir` | `RECORD_SCHEMAS_DIR` | `generate.record_schemas_dir` | none: built-in record schemas only; a file named like a built-in replaces it ([generation.md](generation.md#record-schema-files)) |
 
-Ingest of real email is on only with both an anonymisation key and a Presidio
-URL. The key file must not be readable by group or others (`chmod 600`), or
+Ingest of real email is on only with an anonymisation key. A detector setting
+that does not fit (`presidio` without a URL, `native` with one, an unknown
+name) stops `serve` at start. The key file must not be readable by group or others (`chmod 600`), or
 `serve` refuses to start. See [anonymisation.md](anonymisation.md).
 
 ### `bootstrap`
@@ -376,7 +378,7 @@ go ahead; the command then exits non-zero. See
 ```bash
 exemplar anonymise <file-or-directory>... [--output FILE | --out-dir DIR] [--profile P] [--quiet] [--check] [--check-json FILE|-]
 exemplar anonymise - --format F | --name N ...
-exemplar anonymise ... --local [--presidio-url URL | --patterns-only] [--anon-key-file F] [--report]
+exemplar anonymise ... --local [--detector native|presidio] [--presidio-url URL] [--anon-key-file F] [--report]
 exemplar anonymise ... --link-registry   # admin key
 ```
 
@@ -398,9 +400,10 @@ writes that list as JSON to a new file, or to stdout (`-`) when the files
 go to `--output` or `--out-dir`; both work with a server too, as the
 comparison runs on this machine. A `--check-json` file that exists, or
 whose directory does not, fails the command before anything runs.
-`--local` takes the anonymiser flags `serve` takes (`--presidio-url`,
-`--anon-key-file`, `--anon-profiles-dir`), plus `--patterns-only` to run
-without Presidio. `--link-registry` makes linked fakes from the server's key
+`--local` takes the anonymiser flags `serve` takes (`--detector`,
+`--presidio-url`, `--anon-key-file`, `--anon-profiles-dir`) and uses the
+native detector unless told otherwise; `--patterns-only` is the old name for
+`--detector native`. `--link-registry` makes linked fakes from the server's key
 and registry (admin key). A file that fails is reported and the rest go
 ahead; the command then exits non-zero. See
 [anonymisation.md](anonymisation.md#anonymise-without-ingesting).

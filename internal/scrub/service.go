@@ -154,9 +154,9 @@ func (s *Service) Reserve(actor principal.Principal) (*Run, error) {
 	}
 	if s.cfg == nil || s.cfg.Detector == nil {
 		if s.local {
-			return nil, fmt.Errorf("%w: no detector: give --presidio-url, or --patterns-only to run without Presidio", apperr.ErrInvalid)
+			return nil, fmt.Errorf("%w: no detector is configured", apperr.ErrInvalid)
 		}
-		return nil, fmt.Errorf("%w: the anonymiser is not configured on this server (anonymiser.presidio_url)", apperr.ErrInvalid)
+		return nil, fmt.Errorf("%w: the anonymiser is not configured on this server (anonymiser.detector)", apperr.ErrInvalid)
 	}
 	if !s.local {
 		if !s.start(actor.KeyID) {

@@ -52,14 +52,14 @@ malformed message or document, one over the nesting or part limits) does not
 stop the rest, whether it fails while the batch is read or while it is
 rewritten; its row in the result carries the error. A file that fails because
 Presidio did carries only `the anonymiser's detector is unavailable; try again
-later` (see [Presidio](#presidio)).
+later` (see [Presidio](#presidio)); the native detector never fails this way.
 
 ## What is replaced
 
 | Data | Found by | Replaced with |
 |------|----------|---------------|
 | People in headers | Address headers | A registry person; the same real address always maps to the same person |
-| Names in text | Presidio (`PERSON`), plus every name from the batch's headers; a run of words in capitals is read again title-cased, since the model reads `PETRA VANCLIFF` poorly (only the lines holding such runs, at most 200 bytes either side, go to Presidio again; a single capitalised word is never taken as a name) | Fake first and last names, case kept, each real name token mapped once; also in a mention (`@Sarah Lane`), but not after the `@` of an address |
+| Names in text | The detector (see [Detectors](#detectors)), plus every name from the batch's headers; a run of words in capitals is read again title-cased, since the model reads `PETRA VANCLIFF` poorly (only the lines holding such runs, at most 200 bytes either side, go to Presidio again; a single capitalised word is never taken as a name) | Fake first and last names, case kept, each real name token mapped once; also in a mention (`@Sarah Lane`), but not after the `@` of an address |
 | Email addresses | Pattern | The person's fake address, or a fake local part at a fake domain |
 | Domains and companies | Addresses, URLs, `Pty Ltd`-style suffixes | A fake company; its domain is the company name on `.example`. A company name learned from a domain (`acme` from `acme.com.au`) is also replaced inside identifiers: `acme-prod`, `logo_acme.png`. Every domain in the address headers is also replaced where it appears alone, as in a DMARC subject |
 | Subdomains | Domains anywhere | Generic labels (`mail`, `www`, `api`, `reply`, `mx1`…) kept; any other label (a client, product or system name) replaced with a fake, the same every time |
@@ -69,6 +69,9 @@ later` (see [Presidio](#presidio)).
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
+| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds; digits after it (`… 1111 12/27`) are left off | Fake digits, same layout |
+| IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off | Fake digits, letters and layout kept |
+| IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`; not times like `12:30:45`, MAC addresses or `::1`) | Fake digits, same layout; an IPv6 address's hex letters are kept |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
 | Street addresses, PO boxes | Pattern | A synthetic street address |
 | Message-ID, In-Reply-To, References, Content-ID | Header and `cid:` | Keyed hashes, so threads and inline images still match |
@@ -153,7 +156,7 @@ message per nesting level, so a hostile message cannot make it slow.
 ## Documents
 
 The file name's extension picks the format, case aside. Each document is
-searched the way an email body is (Presidio, the patterns, the batch's names)
+searched the way an email body is (the detector, the patterns, the batch's names)
 and only its text is rewritten. Afterwards the output is parsed again and must
 have the same structure as the input, or the file fails rather than coming
 back broken.
@@ -209,7 +212,7 @@ The names found while the batch is read are mapped to their fakes before any
 file is rewritten, as an email's headers are. So "Sarah Lane" in one file and
 `sarah.lane@…` in another get matching fakes (`kenneth.huang@…` for Kenneth
 Huang), and the same files with the same key always give the same output.
-Reading a document's names first means each document goes to Presidio twice. Its texts are sent in chunks of about 32 KiB, so a
+Reading a document's names first means each document goes to the detector twice. Its texts are sent in chunks of about 32 KiB, so a
 CSV of thousands of rows takes a few calls, not one per row.
 
 ### DOCX
@@ -444,8 +447,8 @@ cat export.json | exemplar anonymise - --format json > anon.json
 exemplar anonymise ./mail ./notes --out-dir ./anonymised
 
 # On your own machine: no server, no API key
-exemplar anonymise notes.md --local --presidio-url http://localhost:3000
-exemplar anonymise notes.md --local --patterns-only
+exemplar anonymise notes.md --local
+exemplar anonymise notes.md --local --detector presidio --presidio-url http://localhost:3000
 ```
 
 It runs either way:
@@ -453,7 +456,7 @@ It runs either way:
 | | Server | `--local` |
 |-|--------|-----------|
 | Who | Any key with `read` | Anyone who can run the binary; no API key |
-| Detector | The server's Presidio | `--presidio-url`, or `--patterns-only` |
+| Detector | The server's | Native, or `--detector presidio --presidio-url URL` |
 | Key | A random key per request, never stored | `--anon-key-file` (or `EXEMPLAR_ANON_KEY`) if given, otherwise a random key per run |
 | Registry | In memory for the request, unless an admin links (below) | In memory |
 | Profiles | The server's | Built-in, plus `--anon-profiles-dir` |
@@ -541,12 +544,9 @@ exemplar anonymise invoices/ --out-dir anon --check-json - --quiet \
 stderr. It works with `--local` only: the server never sends original data
 back. For a report from the server, use `ingest --dry-run`.
 
-**Without Presidio.** `--patterns-only` still finds addresses, URLs, phone
-numbers, ABNs, money and street addresses, names from email headers, and
-values under name-like CSV columns or JSON keys; those names are then found
-anywhere as whole words, in any case and any script (`José`, `Zoë`), the
-longest first. It misses names in prose that nothing else names, and says
-so in its help.
+**Detector.** `--local` uses the native detector unless given
+`--detector presidio` and `--presidio-url` (see [Detectors](#detectors)).
+`--patterns-only` is the old name for `--detector native`, still accepted.
 
 Over HTTP the tool is `POST /api/v1/anonymise` (see [api.md](api.md)); it is
 not an MCP tool, since real data would pass through an agent before it is
@@ -592,7 +592,7 @@ but the same real person ingested under a new key becomes a new person.
 ```bash
 head -c 32 /dev/urandom | base64 > /etc/exemplar/anon.key
 chmod 600 /etc/exemplar/anon.key
-exemplar serve --anon-key-file /etc/exemplar/anon.key --presidio-url http://localhost:3000
+exemplar serve --anon-key-file /etc/exemplar/anon.key
 ```
 
 The server refuses a key file that its group or other users can read. The key
@@ -601,12 +601,37 @@ at least 16 bytes; surrounding whitespace is ignored. Back it up like any
 other secret: losing it breaks consistency with earlier batches.
 
 Ingest is off (the endpoint answers 400 "not configured") until the server has
-both a key and a Presidio URL.
+a key.
+
+## Detectors
+
+The Go patterns above run on every text. Alongside them, a detector finds
+people's names; `anonymiser.detector` (`--detector`, `ANON_DETECTOR`) picks
+it:
+
+| `anonymiser.detector` | What it is | Memory |
+|-----------------------|------------|--------|
+| `native` (the default) | Built into the binary: no other service | A few MiB |
+| `presidio` | The Presidio Analyzer service at `anonymiser.presidio_url` | About 1.25 GiB plus 768 MiB per worker |
+
+Left empty, the detector is `presidio` when `anonymiser.presidio_url` is set
+and `native` otherwise, so configurations written before the setting existed
+keep working. The server logs its detector at every start
+(`anonymiser detector=native ingest=true`). `native` with a Presidio URL, `presidio` without one, or any
+other value stops the server (and `anonymise --local`) at start, naming the
+setting.
+
+**Native.** It finds the names the batch already knows (from email headers,
+and values under name-like CSV columns or JSON keys) anywhere as whole words,
+in any case and any script (`José`, `Zoë`), the longest first. It misses
+names in prose that nothing else names: review catches those, or use
+Presidio where prose matters most.
 
 ## Presidio
 
-Presidio Analyzer finds names with named-entity recognition. Run it next to
-the server and keep it private: emails are sent to it in plain text.
+Presidio Analyzer finds names with named-entity recognition. To use it, set
+`anonymiser.detector = "presidio"` and `anonymiser.presidio_url`. Run it next
+to the server and keep it private: emails are sent to it in plain text.
 
 ```bash
 docker run -d --name presidio -e GUNICORN_CMD_ARGS="--timeout 300" \
@@ -615,7 +640,7 @@ docker run -d --name presidio -e GUNICORN_CMD_ARGS="--timeout 300" \
 
 - `GUNICORN_CMD_ARGS="--timeout 300"` is needed: the first request loads the model, which takes longer than Gunicorn's default 30-second worker timeout, so the worker is killed and the request hangs.
 - The image is about 1 GB.
-- Default Presidio does not tag organisations, ABNs, ACNs, tax file numbers, Medicare numbers, Australian mobile numbers or many other countries' numbers. exemplar's own patterns cover those (other countries' numbers when written with their calling code), and companies are also learned from addresses. exemplar asks Presidio only for the types it can find (people, email addresses, phone numbers, URLs, credit cards, IBANs, IP addresses), so it logs no "doesn't have the corresponding recognizer" warnings.
+- Default Presidio does not tag organisations, ABNs, ACNs, tax file numbers, Medicare numbers, Australian mobile numbers or many other countries' numbers. exemplar's own patterns cover those (other countries' numbers when written with their calling code), and companies are also learned from addresses. exemplar asks Presidio only for the types it can find (people, email addresses, phone numbers, URLs, credit cards, IBANs, IP addresses), so it logs no "doesn't have the corresponding recognizer" warnings. exemplar's own patterns find all of those but people too, whatever the detector.
 - To tune recognisers, mount a configuration file and point `ANALYZER_CONF_FILE` at it (see the Presidio documentation).
 
 exemplar sends each text part with the batch's header names as an ad-hoc deny
@@ -663,7 +688,7 @@ unknown `--profile` is answered with the names of the profiles the server has.
 |-------|---------|
 | `name` | Lower-case letters, digits, `-` and `_`; what `--profile` takes |
 | `description` | Free text |
-| `score_threshold` | Presidio scores below this are ignored (default 0.5) |
+| `score_threshold` | Presidio scores below this are ignored (default 0.5); the native detector does not use it |
 | `keep_domains` | Domains and their subdomains left as they are |
 | `keep_local_parts` | Address local parts left as they are (`noreply`, `support`, …) |
 | `stop_words` | Words never replaced, even when tagged as a name |
@@ -719,5 +744,5 @@ ingest with the same key will produce.
 - Charsets other than UTF-8, US-ASCII, ISO-8859-1 and Windows-1252 are rejected per file.
 - Attachment contents are replaced, not anonymised, unless the profile rewrites attachments in a format the anonymiser reads.
 - Dates are kept, so a timeline can be recognised by someone who knows it.
-- Detection is not perfect. Names Presidio misses and that never appear in a header, or identifiers with no pattern (customer numbers, for example), can survive. This is why every fixture is reviewed before it leaves quarantine.
+- Detection is not perfect. Names the detector misses and that never appear in a header, or identifiers with no pattern (customer numbers, for example), can survive. This is why every fixture is reviewed before it leaves quarantine.
 - One request is capped at `storage.max_ingest_mb` (default 200 MiB) and 1000 files. At most `storage.max_concurrent_runs` ingest and anonymise runs (default 2) are held at once; the rest get `429` before their upload is read.
