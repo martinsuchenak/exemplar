@@ -41,6 +41,14 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   IPv6 addresses are found by exemplar's own patterns, whatever the
   detector. Only Presidio found them before.
 
+### Fixed
+
+- A surname on its own (`Ms Lane`, `gus.hill@…`) took a fake first name,
+  even beside the full name (`Sarah Lane` became `Kenneth Huang` but `Ms
+  Lane` became `Ms Caitlin`). Full names are now faked first, so a lone word
+  keeps the role its full name gave it, and a new lone word the native
+  lists know only as a surname gets a last name.
+
 ### Changed
 
 - `docker-compose.yml` runs Presidio only with the `presidio` profile

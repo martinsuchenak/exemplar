@@ -418,3 +418,30 @@ func TestNameRunIntoPhone(t *testing.T) {
 		}
 	}
 }
+
+// A surname alone takes the last-name fake: the one its full name gave it
+// in the same text, or a new last name when the lists know it as a surname.
+func TestLoneSurnameKeepsItsRole(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte("Dear Ms Lane,\nI met Sarah Lane today.\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`Dear Ms (\S+),\nI met (\S+) (\S+) today`).FindStringSubmatch(string(out.Data))
+	if m == nil || m[1] != m[3] || m[1] == "Lane" || m[2] == "Sarah" {
+		t.Errorf("out = %q", out.Data)
+	}
+
+	// No full name: a known surname still gets a last-name fake, the same
+	// one "Lane" gets as a last name anywhere.
+	alone, err := e.Anonymise(context.Background(), File{Name: "b.txt", Data: []byte("Please call Mr Lane.\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Please call Mr " + m[3] + ".\n"; string(alone.Data) != want {
+		t.Errorf("alone = %q, want %q", alone.Data, want)
+	}
+}

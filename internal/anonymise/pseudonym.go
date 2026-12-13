@@ -75,12 +75,18 @@ func (e *Engine) fakeName(ctx context.Context, value string) (string, error) {
 }
 
 // loneToken maps a single name word: as a first name if one is known,
-// else as a last name if known, else as a new first name.
+// else as a last name if known, else as a new name, a last name when the
+// native lists know it as a surname and not a given name ("Mr Lane" gives
+// "Mr Huang", not "Mr Caitlin"), a first name otherwise.
 func (e *Engine) loneToken(ctx context.Context, w string) (string, error) {
 	for _, role := range []string{roleFirst, roleLast} {
 		if v, ok, err := e.registry.LookupToken(ctx, e.key.Hash("token:"+role, w)); err != nil || ok {
 			return v, err
 		}
+	}
+	l, key := lists(), fold(w)
+	if inList(l.surname, key) && !inList(l.given, key) {
+		return e.nameToken(ctx, roleLast, w)
 	}
 	return e.nameToken(ctx, roleFirst, w)
 }

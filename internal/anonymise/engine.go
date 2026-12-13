@@ -585,7 +585,7 @@ func (e *Engine) replacements(ctx context.Context, f *found) (map[string]string,
 }
 
 // fakeOrder returns the found values in the order their fakes are made:
-// names first, then the rest, each sorted. Fakes share the registry's name
+// names first (full names before lone words), then the rest, each sorted. Fakes share the registry's name
 // tokens, so order matters: once "Sarah Lane" maps Lane as a last name, an
 // address sarah.lane@… reuses that mapping rather than claiming "lane" as a
 // new first name, and the same input always gives the same output.
@@ -598,6 +598,14 @@ func fakeOrder(entities map[string]string) []string {
 		pi, pj := entities[values[i]] == EntityPerson, entities[values[j]] == EntityPerson
 		if pi != pj {
 			return pi
+		}
+		// Full names before lone words: "Sarah Lane" maps Lane as a last
+		// name, so "Ms Lane" then becomes "Ms <its fake>", not a first name.
+		if pi {
+			wi, wj := len(wordRe.FindAllString(values[i], -1)), len(wordRe.FindAllString(values[j], -1))
+			if (wi > 1) != (wj > 1) {
+				return wi > 1
+			}
 		}
 		return values[i] < values[j]
 	})
