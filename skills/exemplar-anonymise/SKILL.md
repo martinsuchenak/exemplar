@@ -75,7 +75,7 @@ rather than converting them yourself, since converting means reading them.
 | Situation | Flags | Notes |
 |-----------|-------|-------|
 | A server is running (default) | none | Any API key that can read. Fakes come from a key made for the run, so they differ from run to run |
-| No server | `--local` | Runs in the CLI with the built-in detector; needs no API key. Finds addresses, phones, URLs, card numbers, names from headers or name columns, and names in prose it has a cue or a word list for; it **misses unusual names with no cue**: tell the user, and check the output with extra care |
+| No server | `--local` | Runs in the CLI with the built-in detector; needs no API key; if stderr says `--local sends the text to Presidio at …`, a `PRESIDIO_URL` or config setting sent the text to that host: tell the user; `--presidio-url ""` keeps it on this machine. Finds addresses, phones, URLs, card numbers, names from headers or name columns, and names in prose it has a cue or a word list for; it **misses unusual names with no cue**: tell the user, and check the output with extra care |
 | No server, Presidio available | `--local --detector combined --presidio-url http://localhost:3000` | Runs in the CLI; needs no API key; finds names in prose too, with the built-in detector's finds as well (`--detector presidio` for Presidio alone) |
 | The same fakes every run | `--local --anon-key-file KEY` (or `EXEMPLAR_ANON_KEY`) | The key file is the user's; don't read it |
 | Fakes matching the server's fixture library | `--link-registry` | Admin key only; saves new people in the registry, so only when the user asks |

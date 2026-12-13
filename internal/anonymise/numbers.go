@@ -21,36 +21,39 @@ func extraSpans(text string) []Span {
 	return append(spans, ipSpans(text)...)
 }
 
-// cardSpans finds payment card numbers in runs of digits. A run that is not
-// a card as a whole is tried again without its last group, then its last
-// two, so "4111 1111 1111 1111 12/27" still gives the card. A card has at
-// most five groups, so a longer run is only tried from its first five down
-// to its first three: each run costs a few checks of its start, not one
-// per group (a spreadsheet column of "1234 1234 …" would otherwise take
-// time growing with the square of its length).
+// cardSpans finds payment card numbers in runs of digits. A card can start
+// at any group of a run ("Order 88213 4111 1111 1111 1111") and be followed
+// by more digits ("4111 1111 1111 1111 12/27"), so each group is tried as a
+// start, with the longest card shape first: five groups, then four, three,
+// and one (13 to 19 digits together); no shape has two. A match is skipped
+// past, so its groups start no other. Each start costs at most four checks
+// of at most 23 characters, so a run costs time in step with its length (a
+// spreadsheet column of "1234 1234 …" would otherwise take time growing
+// with the square of its length).
 func cardSpans(text string) []Span {
 	var spans []Span
 	for _, m := range digitRun.FindAllStringIndex(text, -1) {
 		run := text[m[0]:m[1]]
-		// ends[k-1] is where the run's first k groups end: the first five
-		// separators, or every one and the run's end when it has fewer.
-		var ends []int
-		for i := 0; i < len(run) && len(ends) < 5; i++ {
-			if run[i] == ' ' || run[i] == '-' {
-				ends = append(ends, i)
+		// starts[g] and ends[g] are where group g begins and ends.
+		var starts, ends []int
+		start := 0
+		for i := 0; i <= len(run); i++ {
+			if i == len(run) || run[i] == ' ' || run[i] == '-' {
+				starts, ends = append(starts, start), append(ends, i)
+				start = i + 1
 			}
 		}
-		if len(ends) < 5 {
-			ends = append(ends, len(run))
-		}
-		// The longest first (the whole run when it has five groups or
-		// fewer), then shorter ones of at least three groups.
-		for k := len(ends); k >= 1; k-- {
-			if k < len(ends) && k < 3 {
-				break
-			}
-			if v := run[:ends[k-1]]; validCard(v) {
-				spans = append(spans, Span{Start: m[0], End: m[0] + len(v), Entity: EntityCreditCard})
+		for g := 0; g < len(starts); g++ {
+			for _, k := range []int{5, 4, 3, 1} {
+				if g+k > len(starts) {
+					continue
+				}
+				v := run[starts[g]:ends[g+k-1]]
+				if len(v) > 23 || !validCard(v) {
+					continue
+				}
+				spans = append(spans, Span{Start: m[0] + starts[g], End: m[0] + ends[g+k-1], Entity: EntityCreditCard})
+				g += k - 1
 				break
 			}
 		}

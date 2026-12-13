@@ -69,9 +69,9 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
-| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
+| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`); digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
 | IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off; beside a hyphen (`…432-REF01`) it is still replaced | Fake digits, letters and layout kept |
-| IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
+| IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`, with a `::` at either end kept as part of it, `fe80::`, `::2024`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
 | Street addresses, PO boxes | Pattern | A synthetic street address |
 | Message-ID, In-Reply-To, References, Content-ID | Header and `cid:` | Keyed hashes, so threads and inline images still match |
@@ -546,6 +546,10 @@ back. For a report from the server, use `ingest --dry-run`.
 
 **Detector.** `--local` uses the native detector unless given
 `--detector presidio` and `--presidio-url` (see [Detectors](#detectors)).
+`--presidio-url` is also read from `PRESIDIO_URL` and
+`anonymiser.presidio_url`, so a URL set there sends the text to Presidio
+even with `--local`; the command then says so on stderr, naming the host.
+`--presidio-url ""` keeps the text on this machine.
 `--patterns-only` is the old name for `--detector native`, still accepted.
 
 Over HTTP the tool is `POST /api/v1/anonymise` (see [api.md](api.md)); it is
@@ -656,7 +660,7 @@ names from the text itself, with word lists embedded in the binary
 | After a title (`Mr`, `Mrs`, `Ms`, `Dr`, `Prof`, `Sir`…) | `Please call Mr Lane` | `Lane` |
 | After a greeting that opens a line, one or two name words (initials aside) then ending the line or followed by `,` `!` `.` `:`; an initial's dot does not end the greeting | `Hi Sarah,` · `Dear Ms Vancliff` · `Dear Sarah J. Vancliff,` | `Sarah` · `Vancliff` · `Sarah J. Vancliff` |
 | On the line after a sign-off, when that line is only one to four capitalised words, one of them a known given name or surname | `Kind regards,`⏎`Petra Vancliff` | `Petra Vancliff` |
-| Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), every address of a line (split at `;`, or at `,` after an address); a name written surname first with an address after it, or without one when a word is a known given name or surname and none a common word (not `Sydney, Australia`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
+| Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), with the lines folded onto them (starting with a space or tab), every address of a line (split at `;`, or at `,` after an address in brackets or bare, `noreply@…, Rufus Tallow <…>`); brackets after a name count as an address only when they hold an `@` (`Sydney (AU)` is not one); a name written surname first with an address after it, or, as a name with only brackets after it, without one when it has two to four words, one a known given name or surname and none a common word (not `Sydney, Australia (AU)`; `Sarah Okonkwo (Sales)`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
 | A known given name and the capitalised words after it, one space apart (up to four; past the second only list words and initials) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
 | A capitalised word before a known surname that is not also an ordinary word, not at the start of a sentence | `ask Ottoline Shah` | the name |
 | A known given name alone | `Priya will send it` | `Priya` |
@@ -667,7 +671,9 @@ part of a hyphenated name on its own (`Shah-Patel`).
 
 A name written surname first (`Vancliff, Ottoline`) is faked in that
 order with the same fakes as `Ottoline Vancliff`, and an initial is faked
-as one letter (`Sarah J. Lane` gives `Kenneth M. Huang`).
+as one letter (`Sarah J. Lane` gives `Kenneth M. Huang`). A name in any
+alphabet is faked word by word (`Иван Петров`, `Łukasz Żebrowski`), with
+fakes from the same lists.
 
 It leaves alone given names that are also ordinary words or places (`Will`,
 `May`, `Grace`, `Victoria`) unless a cue or a known surname goes with them

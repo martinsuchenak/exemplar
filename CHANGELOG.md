@@ -84,6 +84,25 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     table of the whole text for each 200,000-character chunk, so a large
     file in `compare-detectors` took memory growing with the square of its
     size. Answers over 16 MiB now fail, and offsets are built per chunk.
+- Problems a third Strix scan found:
+  - A card number after another number (`Order 88213 4111 1111 1111
+    1111`) was missed: only the start of a run of digit groups was tried.
+    Every group is now tried as a start.
+  - An IPv6 address with `::` at either end (`::2024`, `fe80::`) lost its
+    colons when found, so every `2024` in the file was replaced instead.
+    The colons are now kept.
+  - Brackets after a header name counted as an address, so `From: Sydney,
+    Australia (AU)` was taken as a person and `Sydney` replaced
+    throughout. Brackets now count only when they hold an `@`.
+  - Names in other alphabets (`Иван Петров`, Greek names, `Łukasz`) were
+    found but left unchanged, or split at a letter outside Latin-1. They
+    are now faked.
+  - A name after a bare address (`To: noreply@…, Rufus Tallow <…>`) or
+    on a folded header line was kept. Both are now read.
+  - `anonymise --local` sent the text to Presidio without a word when
+    `PRESIDIO_URL` or `anonymiser.presidio_url` was set. It now says so
+    on stderr, naming the host; `--presidio-url ""` keeps the text on the
+    machine.
 
 ### Changed
 
@@ -100,8 +119,11 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   `EXEMPLAR_PRESIDIO_URL=http://presidio:3000` to `.env`, or run the job
   with `-var detector=presidio`. The server logs its detector at every start
   (`anonymiser detector=native ingest=true`), so check the log after
-  upgrading. Setups that set `anonymiser.presidio_url` (or `PRESIDIO_URL`)
-  themselves keep Presidio.
+  upgrading. Compose and Nomad always pass the detector variables, empty
+  or not, and they win over the config file, so a Presidio URL set only in
+  a mounted `exemplar-config.toml` is ignored there: move it to `.env` or
+  the job's `-var detector=…`. Other setups that set
+  `anonymiser.presidio_url` (or `PRESIDIO_URL`) themselves keep Presidio.
 - A server with an anonymisation key and no Presidio URL used to refuse
   ingest; it now ingests with the native detector.
 

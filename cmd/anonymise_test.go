@@ -249,3 +249,39 @@ func TestAnonymiseCheck(t *testing.T) {
 		t.Errorf("stdin: out %q, stderr %q, %v", out, errOut, err)
 	}
 }
+
+// TestAnonymiseLocallyNamesPresidio checks that --local says where it sends
+// the text when a Presidio URL is inherited, without the URL's password,
+// and that --presidio-url "" keeps the text here.
+func TestAnonymiseLocallyNamesPresidio(t *testing.T) {
+	hermetic(t)
+	t.Setenv("PRESIDIO_URL", "http://user:secret@127.0.0.1:1/analyzer")
+	_, errOut, err := runCLIWith(t, anonMD, "anonymise", "-", "--format", "md", "--local")
+	if err == nil {
+		t.Fatal("no error from a Presidio that is not there")
+	}
+	if !strings.Contains(errOut, "--local sends the text to Presidio at http://127.0.0.1:1 ") || strings.Contains(errOut, "secret") || strings.Contains(errOut, "analyzer") {
+		t.Errorf("stderr = %q", errOut)
+	}
+
+	out, errOut, err := runCLIWith(t, anonMD, "anonymise", "-", "--format", "md", "--local", "--presidio-url", "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if strings.Contains(errOut, "Presidio") || strings.Contains(out, "acmeplumbing") {
+		t.Errorf("stdout = %q, stderr = %q", out, errOut)
+	}
+}
+
+func TestPresidioHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:3000":            "http://localhost:3000",
+		"https://u:p@presidio.example/x?y": "https://presidio.example",
+		"localhost:3000":                   "the configured address",
+		"::":                               "the configured address",
+	} {
+		if got := presidioHost(in); got != want {
+			t.Errorf("presidioHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

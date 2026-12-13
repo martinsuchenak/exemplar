@@ -239,22 +239,24 @@ var signOff = regexp.MustCompile(`(?im)^[ \t>]*(?:(?:kind|best|warm|warmest|many
 var replyHeader = regexp.MustCompile(`(?m)(?:^|,[ \t])[ \t>]*(?:On[ \t][^\n]{0,80}?,[ \t]*)?"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<[^>\n]*>|\[[^\]\n]*\]|\([^)\n]*\))?[ \t]*wrote:`)
 
 // addressHeader is a From, To, Cc, Bcc, Reply-To, Sender, Resent-From or
-// Sent by line quoted in a body; its value stops before the line's end,
-// "\r\n" or "\n", so a name ending the line is read the same in both.
-var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|bcc|reply-to|sender|resent-from|sent by)[ \t]*:[ \t]*([^\r\n]*)`)
+// Sent by line quoted in a body, with the lines folded onto it (each
+// starting with a space or tab). Its value stops before the last line's
+// end, "\r\n" or "\n", so a name ending the line is read the same in both.
+var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|bcc|reply-to|sender|resent-from|sent by)[ \t]*:[ \t]*([^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)`)
 
 // headerName is the display name of one address in such a line.
-var headerName = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<|\[mailto:|\(|$)`)
+var headerName = regexp.MustCompile(`^\s*"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<|\[mailto:|\(|$)`)
 
 // headerLastFirst is a display name written surname first, as Outlook and
 // many company directories write it: "Vancliff, Ottoline" or "Lane, Sarah
 // J.", quoted or not, with or without an address after it.
-var headerLastFirst = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+,[ \t]*\p{Lu}[\p{L}\p{M}'’.-]*(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,2})"?[ \t]*(?:<|\[mailto:|\(|$)`)
+var headerLastFirst = regexp.MustCompile(`^\s*"?(\p{Lu}[\p{L}\p{M}'’-]+,[ \t]*\p{Lu}[\p{L}\p{M}'’.-]*(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,2})"?[ \t]*(?:<|\[mailto:|\(|$)`)
 
 // addressSep splits the addresses of a header line: at a semicolon, or at a
-// comma after an address ("Sarah Lane <s@…>, Tom Hall <t@…>"). A comma
-// anywhere else may be inside a surname-first name.
-var addressSep = regexp.MustCompile(`;|[>\])][ \t]*,`)
+// comma after an address, in brackets or bare ("Sarah Lane <s@…>, Tom Hall
+// <t@…>", "noreply@…, Tom Hall <t@…>"). A comma anywhere else may be
+// inside a surname-first name.
+var addressSep = regexp.MustCompile(`;|(?:[>\])]|[^\s,;<>()"\[\]]+@[^\s,;<>()"\[\]]+)[ \t]*,`)
 
 // nameFinder holds one text's words and what has been found in it.
 type nameFinder struct {
@@ -437,16 +439,21 @@ func (f *nameFinder) headers() {
 		value := f.text[m[2]:m[3]]
 		off := m[2]
 		for _, cut := range append(addressSep.FindAllStringIndex(value, -1), []int{len(value), len(value)}) {
-			// A cut after an address keeps the ">" with its part.
+			// A cut at a comma keeps the address before it with its part.
 			end := cut[0]
-			if cut[0] < len(value) && value[cut[0]] != ';' {
-				end++
+			if cut[1] > cut[0] && value[cut[1]-1] == ',' {
+				end = cut[1] - 1
 			}
 			part := f.text[off : m[2]+end]
 			if n := headerName.FindStringSubmatchIndex(part); n != nil {
-				f.headerName(off+n[2], off+n[3])
+				if address, nothing := afterName(part[n[3]:]); address || nothing {
+					f.headerName(off+n[2], off+n[3])
+				} else {
+					f.unaddressedName(off+n[2], off+n[3])
+				}
 			} else if n := headerLastFirst.FindStringSubmatchIndex(part); n != nil {
-				f.lastFirstName(off+n[2], off+n[3], n[1] > n[3] && strings.ContainsAny(part[n[3]:n[1]], "<[("))
+				address, _ := afterName(part[n[3]:])
+				f.lastFirstName(off+n[2], off+n[3], address)
 			}
 			off = m[2] + cut[1]
 		}
@@ -480,6 +487,30 @@ func (f *nameFinder) lastFirstName(start, end int, addressed bool) {
 		f.headerName(start, end)
 		return
 	}
+	f.unaddressedName(start, end)
+}
+
+// afterName says what follows a display name in its part of a header line:
+// nothing, an address ("<…>", "[mailto:…]", or brackets holding an "@",
+// "(sarah@…)"), or other words in brackets ("Sydney (AU)", "Lane, Sarah
+// (Sales)"), which make the name no more likely a person's than any words.
+func afterName(rest string) (address, nothing bool) {
+	rest = strings.TrimLeft(rest, "\" \t")
+	switch {
+	case rest == "":
+		return false, true
+	case rest[0] == '(':
+		return strings.Contains(rest, "@"), false
+	default: // "<" or "[mailto:", which headerName's match ends with
+		return true, false
+	}
+}
+
+// unaddressedName adds text[start:end], header words with no address after
+// them, when there are two to four, none a common word, and at least one a
+// given name or surname; it adds them untrusted, so only their list words
+// are learned elsewhere.
+func (f *nameFinder) unaddressedName(start, end int) {
 	name := strings.TrimRight(f.text[start:end], ". \t")
 	nw := nameWords(name)
 	if len(nw) < 2 || len(nw) > 4 {

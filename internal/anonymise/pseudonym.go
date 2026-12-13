@@ -29,7 +29,7 @@ const (
 
 var (
 	nameLocalRe     = regexp.MustCompile(`^[A-Za-z]+([._-][A-Za-z]+){0,2}$`)
-	wordRe          = regexp.MustCompile(`[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’\-]*`)
+	wordRe          = regexp.MustCompile(`\p{L}[\p{L}\p{M}'’\-]*`)
 	companySuffixRe = regexp.MustCompile(`(?i)\s+(pty\.?\s*ltd\.?|limited|ltd\.?|inc\.?|llc|group|holdings)\s*$`)
 	messageIDRe     = regexp.MustCompile(`<([^<>\s]+)>`)
 )

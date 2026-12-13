@@ -284,7 +284,10 @@ Memory follows `runs`: 1 GiB per run for exemplar, about 4 GiB with 4
 (`-var runs=2` asks for 2 GiB). With Presidio, it gets a worker for each
 run and 1.25 GiB plus 768 MiB per worker more, about 8.3 GiB together with
 4. Raise
-`MAX_INGEST_MB` only with exemplar's memory.
+`MAX_INGEST_MB` only with exemplar's memory. The job always sets
+`ANON_DETECTOR` and `PRESIDIO_URL`, empty or not, and the environment wins
+over the config file, so choose the detector with `-var detector=…`, not
+in a config file you render or mount.
 
 The cluster needs:
 

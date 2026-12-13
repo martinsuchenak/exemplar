@@ -63,6 +63,18 @@ func TestNameSpans(t *testing.T) {
 		{"more header kinds", "Reply-To: Ottoline Vancliff <o@x.example>\r\nBcc: Rufus Tallow <r@x.example>\r\nSender: Petra Quill <p@x.example>\r\nResent-From: Ida Marlow <i@x.example>\r\n", []string{"Ida Marlow", "Ottoline Vancliff", "Petra Quill", "Rufus Tallow"}},
 		{"recipients split at commas", "To: Ottoline Vancliff <o@x.example>, Rufus Tallow <r@x.example>", []string{"Ottoline Vancliff", "Rufus Tallow"}},
 		{"surname first learned", "From: Vancliff, Ottoline <o@x.example>\n\nOttoline agreed.", []string{"Ottoline", "Vancliff, Ottoline"}},
+		// Brackets without an "@" are not an address.
+		{"place with a country code", "From: Sydney, Australia (AU)\n\nWe ship from Sydney.", nil},
+		{"one word with a code", "From: Sydney (AU)\n\nWe ship from Sydney.", nil},
+		{"name with a department", "From: Sarah Okonkwo (Sales)\nSent: Monday", []string{"Sarah Okonkwo"}},
+		{"name with an address in brackets", "From: Ottoline Vancliff (o@x.example)\nSent: Monday", []string{"Ottoline Vancliff"}},
+		{"surname first, address in brackets", "From: Vancliff, Ottoline (o@x.example)", []string{"Vancliff, Ottoline"}},
+		// A bare address ends its part at a comma too, and folded lines
+		// belong to the header.
+		{"after a bare address", "To: noreply@acme.example, Rufus Tallow <r@x.example>", []string{"Rufus Tallow"}},
+		{"between bare addresses", "Cc: a@x.example, Ida Marlow <i@x.example>, b@x.example", []string{"Ida Marlow"}},
+		{"folded header", "To: Ottoline Vancliff <o@x.example>,\r\n Rufus Tallow <r@x.example>\r\nSubject: hi\r\n", []string{"Ottoline Vancliff", "Rufus Tallow"}},
+		{"folded with a tab", "Cc: a@x.example,\n\tIda Marlow <i@x.example>\n", []string{"Ida Marlow"}},
 		{"header name learned", "From: Ottoline Vancliff <o@x.example>\n\nVancliff agreed.", []string{"Ottoline Vancliff", "Vancliff"}},
 		// Lists.
 		{"given and any surname", "I spoke to Sarah Okonkwo about it.", []string{"Sarah Okonkwo"}},

@@ -524,3 +524,72 @@ func TestIPv6AddressesChange(t *testing.T) {
 		t.Errorf("out = %q", s)
 	}
 }
+
+// anonymiseText runs the native engine over one text file.
+func anonymiseText(t *testing.T, text string) string {
+	t.Helper()
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out.Data)
+}
+
+func TestIPv6ColonsAtTheEndsKept(t *testing.T) {
+	out := anonymiseText(t, "Audit year 2024. Hosts ::2024 and fe80:: are down.\n")
+	if !strings.Contains(out, "Audit year 2024.") {
+		t.Errorf("another number changed: %q", out)
+	}
+	for _, v := range []string{"::2024 ", "fe80:: "} {
+		if strings.Contains(out, v) {
+			t.Errorf("%q kept: %q", v, out)
+		}
+	}
+	for in, want := range map[string]string{"::1": "::1", " fe80::.": "fe80::", "(fe80::1),": "fe80::1", "Name:": "Name", "(10:30)": "10:30"} {
+		if got := cleanValue(in); got != want {
+			t.Errorf("cleanValue(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNonLatinNamesReplaced(t *testing.T) {
+	for _, text := range []string{
+		"Dear Иван Петров,\n\nThe meter is fine.\n",
+		"Dear Γιώργος Παπαδόπουλος,\n\nThe meter is fine.\n",
+		"Dear Łukasz Żebrowski,\n\nThe meter is fine.\n",
+	} {
+		name := strings.TrimSuffix(strings.SplitN(text, "\n", 2)[0][5:], ",")
+		out := anonymiseText(t, text)
+		for _, w := range strings.Fields(name) {
+			if strings.Contains(out, w) {
+				t.Errorf("%q kept in %q", w, out)
+			}
+		}
+		if !strings.HasPrefix(out, "Dear ") || !strings.Contains(out, ",\n\nThe meter is fine.") {
+			t.Errorf("text around the name changed: %q", out)
+		}
+	}
+}
+
+func TestThirdScanCases(t *testing.T) {
+	for text, gone := range map[string][]string{
+		"Order 88213 4111 1111 1111 1111 paid.\n":                                    {"4111 1111 1111 1111"},
+		"To: noreply@acme.example, Rufus Tallow <r@x.example>\n\nTallow agreed.\n":   {"Rufus", "Tallow"},
+		"To: Ottoline Vancliff <o@x.example>,\n Rufus Tallow <r@x.example>\n\nHi.\n": {"Rufus", "Tallow", "Ottoline"},
+	} {
+		out := anonymiseText(t, text)
+		for _, v := range gone {
+			if strings.Contains(out, v) {
+				t.Errorf("%q kept in %q", v, out)
+			}
+		}
+	}
+	text := "From: Sydney, Australia (AU)\n\nWe ship from Sydney.\n"
+	if out := anonymiseText(t, text); !strings.Contains(out, "We ship from Sydney.") {
+		t.Errorf("a place was taken for a name: %q", out)
+	}
+}

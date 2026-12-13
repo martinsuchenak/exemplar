@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,6 +191,11 @@ func anonymiseLocally(ctx context.Context, cmd *cli.Command, req scrub.Request, 
 	if err != nil {
 		return nil, err
 	}
+	if u := cmd.GetString("presidio-url"); u != "" {
+		// --local reads as offline, but a URL inherited from PRESIDIO_URL or
+		// the config file still sends the text out, so say where.
+		_, _ = fmt.Fprintf(stderr, "exemplar: --local sends the text to Presidio at %s (from --presidio-url, PRESIDIO_URL or anonymiser.presidio_url); give --presidio-url \"\" to keep it on this machine.\n", presidioHost(u))
+	}
 	files := make([]anonymise.File, len(inputs))
 	for i, in := range inputs {
 		r, err := in.open()
@@ -204,6 +210,16 @@ func anonymiseLocally(ctx context.Context, cmd *cli.Command, req scrub.Request, 
 		files[i] = anonymise.File{Name: in.name, Data: data}
 	}
 	return svc.Anonymise(ctx, principal.Principal{}, req, files)
+}
+
+// presidioHost is a Presidio URL without its path or any user name and
+// password, for a notice.
+func presidioHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "the configured address"
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // anonymiseOnServer sends one file raw, or several as one batch.

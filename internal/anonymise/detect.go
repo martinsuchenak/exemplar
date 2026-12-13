@@ -505,9 +505,16 @@ func newFound(p *Profile) *found {
 	return &found{profile: p, entities: map[string]string{}}
 }
 
-// cleanValue trims the space and punctuation around a found value.
+// cleanValue trims the space and punctuation around a found value. A value
+// with two colons or more is an IPv6 address, whose colons at either end
+// are part of it ("::1", "fe80::"): trimmed, "::2024" would become "2024",
+// and every 2024 in the text would be replaced.
 func cleanValue(v string) string {
-	return strings.Trim(strings.TrimSpace(v), `.,;:()[]<>"'`)
+	v = strings.TrimSpace(v)
+	if strings.Count(v, ":") >= 2 {
+		return strings.Trim(v, `.,;()[]<>"'`)
+	}
+	return strings.Trim(v, `.,;:()[]<>"'`)
 }
 
 func (f *found) add(value, entity string) {
