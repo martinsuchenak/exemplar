@@ -69,8 +69,8 @@ those in flight finish for up to 30 seconds, and closes the database.
 | `--server-port` | `SERVER_PORT` | `server.port` | `8080` |
 | `--mcp` | `MCP_ENABLED` | `mcp.enabled` | `true`: the MCP endpoint at `/mcp` on the server port (`--mcp=false` turns it off; see [mcp.md](mcp.md)) |
 | `--anon-key-file` | `ANON_KEY_FILE` | `anonymiser.key_file` | none; or the key itself in `EXEMPLAR_ANON_KEY` |
-| `--detector` | `ANON_DETECTOR` | `anonymiser.detector` | `native`; or `presidio` (see [anonymisation.md](anonymisation.md#detectors)) |
-| `--presidio-url` | `PRESIDIO_URL` | `anonymiser.presidio_url` | none; needed by the `presidio` detector, and picks it when `--detector` is not given |
+| `--detector` | `ANON_DETECTOR` | `anonymiser.detector` | `native`; or `presidio`, or `combined` (both; see [anonymisation.md](anonymisation.md#detectors)) |
+| `--presidio-url` | `PRESIDIO_URL` | `anonymiser.presidio_url` | none; needed by the `presidio` and `combined` detectors, and picks `presidio` when `--detector` is not given |
 | `--anon-profiles-dir` | `ANON_PROFILES_DIR` | `anonymiser.profiles_dir` | none: built-in profiles only |
 | `--record-schemas-dir` | `RECORD_SCHEMAS_DIR` | `generate.record_schemas_dir` | none: built-in record schemas only; a file named like a built-in replaces it ([generation.md](generation.md#record-schema-files)) |
 
@@ -378,7 +378,7 @@ go ahead; the command then exits non-zero. See
 ```bash
 exemplar anonymise <file-or-directory>... [--output FILE | --out-dir DIR] [--profile P] [--quiet] [--check] [--check-json FILE|-]
 exemplar anonymise - --format F | --name N ...
-exemplar anonymise ... --local [--detector native|presidio] [--presidio-url URL] [--anon-key-file F] [--report]
+exemplar anonymise ... --local [--detector native|presidio|combined] [--presidio-url URL] [--anon-key-file F] [--report]
 exemplar anonymise ... --link-registry   # admin key
 ```
 
@@ -411,14 +411,14 @@ ahead; the command then exits non-zero. See
 ### `compare-detectors`
 
 ```bash
-exemplar compare-detectors <file-or-directory>... --presidio-url URL [--profile P] [--anon-profiles-dir D] [--json] [--show]
+exemplar compare-detectors <file-or-directory>... --presidio-url URL [--reference presidio|combined|native] [--candidate native|combined|presidio] [--profile P] [--anon-profiles-dir D] [--json] [--show]
 ```
 
 Host command: no key, no server. Runs each file's text through the
-anonymiser's detection twice, with Presidio and with the native detector,
-and prints per entity type how many values both found and how many only one
-did, counted once per file, with the native detector's recall against
-Presidio. Nothing is stored or replaced, and only Presidio sees the text.
+anonymiser's detection twice, with the `--reference` detector (`presidio`
+by default) and the `--candidate` one (`native` by default), and prints per
+entity type how many values both found and how many only one did, counted
+once per file, with the candidate's recall against the reference. Nothing is stored or replaced, and only Presidio sees the text.
 `--json` prints the same as JSON. `--show` also prints the values only one
 found, with their file, to stderr: they are original data. A file the
 anonymiser cannot read is reported and skipped. See

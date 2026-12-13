@@ -613,13 +613,36 @@ it:
 |-----------------------|------------|--------|
 | `native` (the default) | Built into the binary: no other service | A few MiB |
 | `presidio` | The Presidio Analyzer service at `anonymiser.presidio_url` | About 1.25 GiB plus 768 MiB per worker |
+| `combined` | Both: the native detector, and Presidio at `anonymiser.presidio_url`; a value either finds is replaced | As `presidio` |
 
 Left empty, the detector is `presidio` when `anonymiser.presidio_url` is set
 and `native` otherwise, so configurations written before the setting existed
 keep working. The server logs its detector at every start
-(`anonymiser detector=native ingest=true`). `native` with a Presidio URL, `presidio` without one, or any
-other value stops the server (and `anonymise --local`) at start, naming the
-setting.
+(`anonymiser detector=native ingest=true`). `native` with a Presidio URL,
+`presidio` or `combined` without one, or any other value stops the server
+(and `anonymise --local`) at start, naming the setting.
+
+**Which to run.** `native` needs nothing else and finds the names it has a
+cue or a list word for. Presidio's language model also finds names in no
+list from the sentence around them, which `native` misses, but it does
+less well where there is no sentence (signatures, tables, headers), and it
+needs gigabytes. `combined` takes what either finds: the native cues and
+checks, plus the model's names in prose. It fails a text when Presidio
+fails, as `presidio` does, rather than anonymise it with less. Use
+[`compare-detectors`](#comparing-detectors) to see what each finds on your
+own mail.
+
+**A bigger model.** exemplar speaks Presidio's `/analyze` API, so
+`anonymiser.presidio_url` can point at any service that answers it:
+Presidio with a transformer NLP model instead of spaCy's default
+`en_core_web_lg`, or your own wrapper around another model (it answers
+`POST /analyze` with `{text, language, entities, score_threshold}`, plus
+`ad_hoc_recognizers` holding the names the batch already knows, which it may
+ignore, and returns `[{entity_type, start, end, score}]`, offsets in
+characters). Run it
+yourself, beside exemplar: the real text goes to it. A hosted language
+model is a poor fit as the detector: its answers vary from run to run, it
+is weak at character offsets, and the text leaves your network.
 
 **Native.** It finds the names the batch already knows (from email headers,
 and values under name-like CSV columns or JSON keys) anywhere as whole words,
@@ -663,8 +686,8 @@ data. The lists are plain text, one word per line: add to them and rebuild.
 
 ## Comparing detectors
 
-Before turning Presidio off, measure what the native detector finds on your
-own data, on the machine that holds it:
+Before turning Presidio off, or before adding it, measure what each
+detector finds on your own data, on the machine that holds it:
 
 ```bash
 exemplar compare-detectors ./sample-mail --presidio-url http://localhost:3000
@@ -691,6 +714,9 @@ both found counts as `BOTH` even when they typed it differently. A file
 named twice is compared once. When Presidio fails, the command says what it
 returned (the status) but not what it said back, which can quote your text,
 unless `--show` is given. `RECALL` is the share of Presidio's values native found too.
+`--reference` and `--candidate` compare any two detectors: `--candidate
+combined` shows what running native beside Presidio adds, and
+`--reference combined` what dropping Presidio would cost.
 A value only one found is either one the other missed or a word it took for
 a name: `--show` prints them, with their file, to stderr, so read them on
 that machine and do not keep the output. `--json` gives the counts for a

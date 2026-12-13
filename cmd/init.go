@@ -50,8 +50,8 @@ max_concurrent_runs = 2
 
 [anonymiser]
 # key_file = "/etc/exemplar/anon.key"   # or set EXEMPLAR_ANON_KEY
-# detector = "native"                     # built in; or "presidio"
-# presidio_url = "http://localhost:3000"  # with detector = "presidio"
+# detector = "native"                     # built in; or "presidio", or "combined" (both)
+# presidio_url = "http://localhost:3000"  # with detector = "presidio" or "combined"
 # profiles_dir = "profiles"
 
 [generate]

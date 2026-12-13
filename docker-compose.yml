@@ -24,8 +24,12 @@ services:
       - "${EXEMPLAR_BIND:-127.0.0.1}:${EXEMPLAR_PORT:-8080}:8080"
     environment:
       # Empty uses the built-in detector; http://presidio:3000 (with the
-      # presidio profile) uses Presidio.
+      # presidio profile) uses Presidio, or both with ANON_DETECTOR combined.
       PRESIDIO_URL: ${EXEMPLAR_PRESIDIO_URL:-}
+      ANON_DETECTOR: ${EXEMPLAR_DETECTOR:-}
+      # These are always set, empty or not, and the environment wins over
+      # the config file: set the detector and URL here (in .env), not in a
+      # mounted exemplar-config.toml.
       # Turns on ingest of real data and linked fakes; empty leaves them off
       # (the anonymise tool works without it). Set it in .env only.
       EXEMPLAR_ANON_KEY: ${EXEMPLAR_ANON_KEY:-}

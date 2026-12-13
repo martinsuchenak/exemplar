@@ -50,13 +50,13 @@ func anonymiserFlags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:       "detector",
-			Usage:      "Detector for names and other personal data: native (built in, the default) or presidio",
+			Usage:      "Detector for names and other personal data: native (built in, the default), presidio, or combined (both)",
 			ConfigPath: []string{"anonymiser.detector"},
 			EnvVars:    []string{"ANON_DETECTOR"},
 		},
 		&cli.StringFlag{
 			Name:       "presidio-url",
-			Usage:      "Presidio Analyzer URL, e.g. http://localhost:3000",
+			Usage:      "Presidio Analyzer URL (or a service answering its API), e.g. http://localhost:3000",
 			ConfigPath: []string{"anonymiser.presidio_url"},
 			EnvVars:    []string{"PRESIDIO_URL"},
 		},

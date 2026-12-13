@@ -26,10 +26,17 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   cue, and street and organisation words (`Thomas Street`, `Victoria
   Police`) stop a name. It needs a few MiB of memory where Presidio needs
   gigabytes.
-- `exemplar compare-detectors <files>… --presidio-url URL` measures the
-  native detector against Presidio on your own files, on your machine:
-  values each found, per entity type, and native's recall. `--show` lists
-  the values only one found (original data, to stderr).
+- `anonymiser.detector = "combined"` runs the native detector and Presidio
+  together and replaces what either finds: the native cues and checks plus
+  the model's names in prose. Nomad takes `-var detector=combined`, Compose
+  `EXEMPLAR_DETECTOR=combined`. `anonymiser.presidio_url` can point at any
+  service that answers Presidio's `/analyze`, such as Presidio with a
+  bigger model.
+- `exemplar compare-detectors <files>… --presidio-url URL` measures one
+  detector against another on your own files, on your machine (native
+  against Presidio by default; `--reference`, `--candidate`): values each
+  found, per entity type, and the candidate's recall. `--show` lists the
+  values only one found (original data, to stderr).
 - Payment card numbers (Luhn check), IBANs (mod-97 check) and IPv4 and
   IPv6 addresses are found by exemplar's own patterns, whatever the
   detector. Only Presidio found them before.

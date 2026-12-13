@@ -129,8 +129,8 @@ Configuration is loaded from `exemplar-config.toml`, in the current directory or
 | `storage.max_import_mb` | `MAX_IMPORT_MB` | `2048` | Largest import archive (0 for no limit) |
 | `anonymiser.key_file` | `ANON_KEY_FILE` | | Anonymisation key file, mode 600; or the key in `EXEMPLAR_ANON_KEY` |
 | `anonymiser.key_file` (above) | | | With a key, ingest is on |
-| `anonymiser.detector` | `ANON_DETECTOR` | `native` | `native` (built in) or `presidio`; empty picks `presidio` when a Presidio URL is set |
-| `anonymiser.presidio_url` | `PRESIDIO_URL` | | Presidio Analyzer, e.g. `http://localhost:3000`, for the `presidio` detector |
+| `anonymiser.detector` | `ANON_DETECTOR` | `native` | `native` (built in), `presidio`, or `combined` (both); empty picks `presidio` when a Presidio URL is set |
+| `anonymiser.presidio_url` | `PRESIDIO_URL` | | Presidio Analyzer (or a service answering its API), e.g. `http://localhost:3000`, for the `presidio` and `combined` detectors |
 | `anonymiser.profiles_dir` | `ANON_PROFILES_DIR` | | Extra anonymisation profiles (`*.toml`) |
 | `mcp.enabled` | `MCP_ENABLED` | `true` | Read-only MCP endpoint at `/mcp` on the server port |
 | `client.server` | `EXEMPLAR_SERVER` | `http://localhost:8080` | Server the remote CLI commands call |

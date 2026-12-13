@@ -3,7 +3,7 @@
 exemplar runs as one server process with a SQLite database and a blob
 directory, both under `data/`. It anonymises real data with its built-in
 detector; it can call a Presidio Analyzer service instead
-(`anonymiser.detector = "presidio"`, see
+(`anonymiser.detector = "presidio"`), or as well (`"combined"`), see
 [anonymisation.md](anonymisation.md#detectors)). The repository ships three
 ways to run it:
 
@@ -203,12 +203,17 @@ with their defaults:
 | `EXEMPLAR_MAX_CONCURRENT_RUNS` | `4` | Most ingest and anonymise runs held at once, together |
 | `COMPOSE_PROFILES` | empty | `presidio` also runs Presidio |
 | `EXEMPLAR_PRESIDIO_URL` | empty | `http://presidio:3000` makes exemplar use it; empty uses the native detector |
+| `EXEMPLAR_DETECTOR` | empty | `combined` runs the native detector with Presidio; empty follows the URL |
 | `PRESIDIO_WORKERS` | `4` | Presidio's workers: keep it equal to the runs above (it cannot follow them, as `0` runs means no limit) |
 | `PRESIDIO_IMAGE` | `presidio-analyzer:2.2.362` | The version exemplar is tested against; change it only to one you have tested |
 
 To run Presidio, set both `COMPOSE_PROFILES=presidio` and
 `EXEMPLAR_PRESIDIO_URL=http://presidio:3000`; one without the other leaves
-Presidio idle or exemplar without a detector it can reach.
+Presidio idle or exemplar without a detector it can reach. Add
+`EXEMPLAR_DETECTOR=combined` to run the native detector with it. Compose
+always sets these variables, empty or not, and the environment wins over the
+config file, so set the detector and URL in `.env`, not in a mounted
+`exemplar-config.toml`.
 Presidio takes a minute or two to load its model after it starts; until it
 is up, anonymising answers "the anonymiser's detector is unavailable; try
 again later" and everything else works.
@@ -264,7 +269,8 @@ See [backup-and-exchange.md](backup-and-exchange.md).
 ## Nomad
 
 `exemplar.nomad` runs one group: exemplar, with the native detector by
-default. With `-var detector=presidio` it adds Presidio as a sidecar that
+default. With `-var detector=presidio` (or `combined`, which runs the
+native detector with it) it adds Presidio as a sidecar that
 starts first, sharing a bridge network so exemplar reaches it on
 `localhost:3000`. exemplar registers the `exemplar` service with Nomad's
 service discovery, with a `/health` check. It takes uploads of up to
@@ -305,7 +311,7 @@ nomad job run -var image=ghcr.io/martinsuchenak/exemplar:0.6.0 exemplar.nomad
 nomad alloc exec -task exemplar <alloc-id> exemplar bootstrap
 ```
 
-The job's variables are `image`, `detector` (`native` or `presidio`),
+The job's variables are `image`, `detector` (`native`, `presidio` or `combined`),
 `presidio_image` (pin a tested version),
 `runs` (1 to 16) and `datacenters`. The key is read from the Nomad variable
 `nomad/jobs/exemplar` (item `anon_key`) into the task's environment; only

@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/martinsuchenak/exemplar/internal/anonymise/anonymisetest"
 )
@@ -99,6 +102,9 @@ func TestCompareDetectorsErrors(t *testing.T) {
 		"missing file":     {[]string{filepath.Join(dir, "nope.md")}, "nope.md"},
 		"unknown profile":  {[]string{dir, "--presidio-url", "http://127.0.0.1:1", "--profile", "nope"}, `unknown profile "nope"`},
 		"presidio down":    {[]string{dir, "--presidio-url", "http://127.0.0.1:1"}, "presidio"},
+		"same detector":    {[]string{dir, "--reference", "native"}, "with itself"},
+		"unknown kind":     {[]string{dir, "--reference", "native", "--candidate", "spacy"}, `unknown anonymiser.detector "spacy"`},
+		"combined, no url": {[]string{dir, "--candidate", "combined", "--reference", "native"}, "--presidio-url"},
 		"nothing readable": {[]string{filepath.Join(dir, "c.bin"), "--presidio-url", "http://127.0.0.1:1"}, "no file could be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -107,5 +113,61 @@ func TestCompareDetectorsErrors(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// presidioServer answers Presidio's /analyze, finding the given names as
+// PERSON, rune offsets as Presidio gives them.
+func presidioServer(t *testing.T, names ...string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		type result struct {
+			EntityType string  `json:"entity_type"`
+			Start      int     `json:"start"`
+			End        int     `json:"end"`
+			Score      float64 `json:"score"`
+		}
+		out := []result{}
+		for _, n := range names {
+			if i := strings.Index(req.Text, n); i >= 0 {
+				start := utf8.RuneCountInString(req.Text[:i])
+				out = append(out, result{"PERSON", start, start + utf8.RuneCountInString(n), 0.9})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// Any two detectors compare: combined finds what Presidio finds, and more.
+func TestCompareCombinedWithPresidio(t *testing.T) {
+	hermetic(t)
+	url := presidioServer(t, "Ottoline Vancliff")
+	out, errOut, err := runCLIWith(t, "", "compare-detectors", compareFiles(t), "--presidio-url", url, "--candidate", "combined", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	var c struct {
+		Reference, Candidate string
+		Entities             map[string]struct {
+			Both          int `json:"both"`
+			ReferenceOnly int `json:"reference_only"`
+			CandidateOnly int `json:"candidate_only"`
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &c); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	p := c.Entities["PERSON"]
+	if c.Reference != "presidio" || c.Candidate != "combined" || p.Both != 1 || p.ReferenceOnly != 0 || p.CandidateOnly == 0 {
+		t.Errorf("comparison = %+v", c)
 	}
 }

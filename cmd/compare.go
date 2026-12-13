@@ -21,19 +21,19 @@ func init() {
 	Register(compareDetectorsCmd())
 }
 
-// compareDetectorsCmd measures the native detector against Presidio on the
-// user's own files, on this machine: counts by default, the values only one
+// compareDetectorsCmd measures one detector against another (native against
+// Presidio by default) on the user's own files, on this machine: counts by default, the values only one
 // found with --show. Nothing is stored or sent anywhere but to Presidio.
 func compareDetectorsCmd() *cli.Command {
 	return &cli.Command{
 		Name:      "compare-detectors",
-		Usage:     "Compare what the native detector and Presidio find in files, on this machine",
+		Usage:     "Compare what two detectors (native and Presidio by default) find in files, on this machine",
 		Arguments: []cli.Argument{&cli.StringArg{Name: "file", Usage: "Files or directories", Required: true}},
 		MaxArgs:   cli.UnlimitedArgs,
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:       "presidio-url",
-				Usage:      "Presidio Analyzer URL, the reference, e.g. http://localhost:3000",
+				Usage:      "Presidio Analyzer URL (or a service answering its API), for the detectors that ask it, e.g. http://localhost:3000",
 				ConfigPath: []string{"anonymiser.presidio_url"},
 				EnvVars:    []string{"PRESIDIO_URL"},
 			},
@@ -43,6 +43,8 @@ func compareDetectorsCmd() *cli.Command {
 				ConfigPath: []string{"anonymiser.profiles_dir"},
 				EnvVars:    []string{"ANON_PROFILES_DIR"},
 			},
+			&cli.StringFlag{Name: "reference", Usage: "The detector to measure against: presidio (default), combined or native"},
+			&cli.StringFlag{Name: "candidate", Usage: "The detector measured: native (default), combined or presidio"},
 			&cli.StringFlag{Name: "profile", Usage: "Anonymisation profile (default: default)"},
 			&cli.BoolFlag{Name: "json", Usage: "Print the comparison as JSON"},
 			&cli.BoolFlag{Name: "show", Usage: "Print the values only one detector found to stderr (prints original data)"},
@@ -79,10 +81,12 @@ func compareDetectorsCmd() *cli.Command {
 				files = append(files, anonymise.File{Name: p, Data: data})
 			}
 			c, err := app.CompareDetectors(ctx, app.CompareConfig{
-				PresidioURL: cmd.GetString("presidio-url"),
-				ProfilesDir: cmd.GetString("anon-profiles-dir"),
-				Profile:     cmd.GetString("profile"),
-				Reference:   compareReference,
+				ReferenceKind: cmd.GetString("reference"),
+				CandidateKind: cmd.GetString("candidate"),
+				PresidioURL:   cmd.GetString("presidio-url"),
+				ProfilesDir:   cmd.GetString("anon-profiles-dir"),
+				Profile:       cmd.GetString("profile"),
+				Reference:     compareReference,
 			}, files, cmd.GetBool("show"))
 			if err != nil {
 				return err

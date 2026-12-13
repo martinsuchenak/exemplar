@@ -1,5 +1,6 @@
 # exemplar on Nomad. It anonymises with its built-in detector, or with
-# -var detector=presidio alongside the Presidio Analyzer. See
+# -var detector=presidio (or combined: both) alongside the Presidio
+# Analyzer. See
 # docs/deployment.md.
 #
 #   nomad var put nomad/jobs/exemplar anon_key=$(openssl rand -hex 32)   # optional
@@ -23,12 +24,12 @@ variable "image" {
 
 variable "detector" {
   type        = string
-  description = "native (built in, no other task) or presidio (runs the Presidio Analyzer alongside)"
+  description = "native (built in, no other task), presidio (runs the Presidio Analyzer alongside) or combined (native and Presidio together)"
   default     = "native"
 
   validation {
-    condition     = contains(["native", "presidio"], var.detector)
-    error_message = "detector must be native or presidio."
+    condition     = contains(["native", "presidio", "combined"], var.detector)
+    error_message = "detector must be native, presidio or combined."
   }
 }
 
@@ -89,10 +90,11 @@ job "exemplar" {
       }
     }
 
-    # With detector = "presidio", Presidio starts first and runs alongside.
+    # With detector = "presidio" or "combined", Presidio starts first and
+    # runs alongside.
     # It is not published: only exemplar can reach it.
     dynamic "task" {
-      for_each = var.detector == "presidio" ? ["presidio"] : []
+      for_each = var.detector != "native" ? ["presidio"] : []
       labels   = ["presidio"]
 
       content {
@@ -137,7 +139,7 @@ job "exemplar" {
 
       env {
         ANON_DETECTOR = var.detector
-        PRESIDIO_URL  = var.detector == "presidio" ? "http://localhost:3000" : ""
+        PRESIDIO_URL  = var.detector != "native" ? "http://localhost:3000" : ""
         # An ingest or anonymise run holds its upload in memory and parsing
         # takes several times more, so these and the memory below go
         # together: a run of up to 100 MiB fits in 1 GiB.

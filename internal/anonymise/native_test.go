@@ -1,6 +1,7 @@
 package anonymise
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +18,8 @@ func TestNewDetector(t *testing.T) {
 		{"presidio", "http://x", &Presidio{}},
 		{"native", "http://x", ""},
 		{"presidio", "", ""},
+		{"combined", "http://x", Combined{}},
+		{"combined", "", ""},
 		{"spacy", "", ""},
 		{"Native", "", ""},
 	} {
@@ -32,6 +35,11 @@ func TestNewDetector(t *testing.T) {
 		}
 		if p, ok := d.(*Presidio); ok && p.URL != c.url {
 			t.Errorf("presidio URL = %q", p.URL)
+		}
+		if cd, ok := d.(Combined); ok {
+			if p, ok := cd.External.(*Presidio); !ok || p.URL != c.url {
+				t.Errorf("combined external = %#v", cd.External)
+			}
 		}
 	}
 }
@@ -184,6 +192,7 @@ func TestPatternsFindCardsIBANsAndIPs(t *testing.T) {
 func TestDetectorName(t *testing.T) {
 	for want, d := range map[string]Detector{
 		"native": Native{}, "presidio": NewPresidio("http://x"), "none": nil,
+		"combined": Combined{External: NewPresidio("http://x")},
 	} {
 		if got := DetectorName(d); got != want {
 			t.Errorf("DetectorName(%T) = %q", d, got)
@@ -195,5 +204,28 @@ func TestDetectorName(t *testing.T) {
 	type other struct{ Native }
 	if got := DetectorName(other{}); !strings.Contains(got, "other") {
 		t.Errorf("other = %q", got)
+	}
+}
+
+// Combined takes what either detector finds, and fails when the external
+// one does.
+func TestCombined(t *testing.T) {
+	text := "Hi Sarah,\nPlease ask Ottoline whether 10.0.0.1 is up."
+	c := Combined{External: wordDetector{names: []string{"Ottoline"}}}
+	spans, err := c.Detect(ctx, text, nil, 0.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, s := range spans {
+		got[text[s.Start:s.End]] = true
+	}
+	// Sarah from the native greeting cue, Ottoline from the external one.
+	if !got["Sarah"] || !got["Ottoline"] {
+		t.Errorf("spans = %v", got)
+	}
+	boom := errors.New("boom")
+	if _, err := (Combined{External: failingDetector{err: boom}}).Detect(ctx, text, nil, 0.5); !errors.Is(err, boom) {
+		t.Errorf("external failure = %v", err)
 	}
 }

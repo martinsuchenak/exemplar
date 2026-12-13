@@ -49,7 +49,7 @@ type Config struct {
 	// and linked fakes in the anonymise tool.
 	AnonKey []byte
 	// Detector names the detector (anonymiser.detector): "native", the
-	// default, or "presidio". Empty picks Presidio when PresidioURL is set
+	// default, "presidio", or "combined" (both). Empty picks Presidio when PresidioURL is set
 	// (see anonymise.NewDetector).
 	Detector string
 	// PresidioURL is the Presidio Analyzer service, e.g.
@@ -246,16 +246,21 @@ func (a *App) Close() error {
 }
 
 // CompareConfig sets up a detector comparison, for the CLI's
-// compare-detectors command: the native detector against Presidio.
+// compare-detectors command: by default the native detector against
+// Presidio.
 type CompareConfig struct {
-	// PresidioURL is the Presidio Analyzer service, the reference.
+	// ReferenceKind and CandidateKind name the detectors as
+	// anonymiser.detector does; empty is "presidio" and "native".
+	ReferenceKind, CandidateKind string
+	// PresidioURL is the Presidio Analyzer service (or one that answers
+	// its API), for the kinds that ask it.
 	PresidioURL string
 	// ProfilesDir holds extra anonymisation profiles (*.toml).
 	ProfilesDir string
 	// Profile names the profile to compare with; empty is "default".
 	Profile string
-	// Reference and Candidate replace Presidio and the native detector;
-	// tests use them.
+	// Reference and Candidate replace the detectors the kinds name; tests
+	// use them.
 	Reference, Candidate anonymise.Detector
 }
 
@@ -275,15 +280,37 @@ func CompareDetectors(ctx context.Context, cfg CompareConfig, files []anonymise.
 	if profile == nil {
 		return nil, fmt.Errorf("unknown profile %q (have: %s)", name, strings.Join(anonymise.ProfileNames(profiles), ", "))
 	}
-	ref, cand := cfg.Reference, cfg.Candidate
-	if ref == nil {
-		if cfg.PresidioURL == "" {
-			return nil, fmt.Errorf("comparing needs Presidio as the reference: give --presidio-url")
-		}
-		ref = anonymise.NewPresidio(cfg.PresidioURL)
+	refKind, candKind := cfg.ReferenceKind, cfg.CandidateKind
+	if refKind == "" {
+		refKind = anonymise.DetectorPresidio
 	}
-	if cand == nil {
-		cand = anonymise.Native{}
+	if candKind == "" {
+		candKind = anonymise.DetectorNative
+	}
+	if refKind == candKind {
+		return nil, fmt.Errorf("comparing %q with itself: give --reference and --candidate different detectors", refKind)
+	}
+	detector := func(kind string, given anonymise.Detector) (anonymise.Detector, error) {
+		if given != nil {
+			return given, nil
+		}
+		url := cfg.PresidioURL
+		if kind == anonymise.DetectorNative {
+			url = "" // the URL is for the other detector
+		}
+		d, err := anonymise.NewDetector(kind, url)
+		if err != nil {
+			return nil, fmt.Errorf("%w (give --presidio-url for %q)", err, kind)
+		}
+		return d, nil
+	}
+	ref, err := detector(refKind, cfg.Reference)
+	if err != nil {
+		return nil, err
+	}
+	cand, err := detector(candKind, cfg.Candidate)
+	if err != nil {
+		return nil, err
 	}
 	return anonymise.CompareDetectors(ctx, ref, cand, profile, files, keepValues)
 }
