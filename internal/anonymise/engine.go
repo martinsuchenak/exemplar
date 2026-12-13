@@ -328,14 +328,18 @@ func (emailHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 // sets splits the replacements by how they match. Profile terms and
 // single-word company names (most often learned from an address's domain,
 // "acme" from acme.com.au) match loosely, so they are also replaced inside
-// identifiers such as "acme-prod" or "logo_acme.png"; everything else
-// matches at word boundaries.
+// identifiers such as "acme-prod" or "logo_acme.png". Card numbers, IBANs
+// and IP addresses match loosely too: the scanners take them beside a
+// hyphen ("10.0.0.1-10.0.0.50", "…1111-expiry"), and at word boundaries
+// the replacer would leave them as they were. Everything else matches at
+// word boundaries.
 func (e *Engine) sets(pairs map[string]string, f *found) textswap.Sets {
 	sets := textswap.Sets{AnyCase: map[string]string{}, Loose: map[string]string{}}
 	for v, fake := range pairs {
 		entity := f.entities[v]
 		single := !strings.ContainsAny(v, " \t") && len([]rune(v)) >= 4
-		if entity == EntityTerm || (single && (entity == EntityCompany || entity == EntityOrganization)) {
+		number := entity == EntityCreditCard || entity == EntityIBAN || entity == EntityIP
+		if entity == EntityTerm || number || (single && (entity == EntityCompany || entity == EntityOrganization)) {
 			sets.Loose[v] = fake
 		} else {
 			sets.AnyCase[v] = fake

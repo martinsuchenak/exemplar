@@ -36,6 +36,8 @@ func TestNameSpans(t *testing.T) {
 		{"greeting", "Hi Sarah,\nThe report is attached.", []string{"Sarah"}},
 		{"greeting with a common name", "Hi Will,\nsee below.", []string{"Will"}},
 		{"greeting with a title", "Dear Ms Vancliff,\nThank you.", []string{"Vancliff"}},
+		{"greeting with a middle initial", "Dear Sarah J. Vancliff,\nThank you.", []string{"Sarah J. Vancliff"}},
+		{"greeting with two initials", "Hi Ottoline J. K. Shah,\nok", []string{"Ottoline J. K. Shah"}},
 		{"greeting, two words", "Hello Ottoline Shah!", []string{"Ottoline Shah"}},
 		// Sign-offs need a list word on the line ("Vancliff" is in no
 		// list, "Okonkwo" neither, "Shah" is a surname).
@@ -46,6 +48,12 @@ func TestNameSpans(t *testing.T) {
 		{"reply header alone", "Ottoline Vancliff <o@x.example> wrote:", []string{"Ottoline Vancliff"}},
 		{"forward header", "-----Original Message-----\nFrom: Ottoline Vancliff [mailto:r@x.example]\nSent: Monday", []string{"Ottoline Vancliff"}},
 		{"several recipients", "To: Ottoline Vancliff <o@x.example>; Rufus Tallow <r@x.example>", []string{"Ottoline Vancliff", "Rufus Tallow"}},
+		{"surname first", "From: Vancliff, Ottoline <o@x.example>\nSent: Monday", []string{"Vancliff, Ottoline"}},
+		{"surname first, quoted", "From: \"Okonkwo, Chidi J.\" <c@x.example>", []string{"Okonkwo, Chidi J"}},
+		{"surname first, no address", "From: Vancliff, Ottoline\nSent: Monday", []string{"Vancliff, Ottoline"}},
+		{"surname first, several", "Cc: Vancliff, Ottoline; Tallow, Rufus <r@x.example>", []string{"Tallow, Rufus", "Vancliff, Ottoline"}},
+		{"recipients split at commas", "To: Ottoline Vancliff <o@x.example>, Rufus Tallow <r@x.example>", []string{"Ottoline Vancliff", "Rufus Tallow"}},
+		{"surname first learned", "From: Vancliff, Ottoline <o@x.example>\n\nOttoline agreed.", []string{"Ottoline", "Vancliff, Ottoline"}},
 		{"header name learned", "From: Ottoline Vancliff <o@x.example>\n\nVancliff agreed.", []string{"Ottoline Vancliff", "Vancliff"}},
 		// Lists.
 		{"given and any surname", "I spoke to Sarah Okonkwo about it.", []string{"Sarah Okonkwo"}},

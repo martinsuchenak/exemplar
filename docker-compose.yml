@@ -25,8 +25,11 @@ services:
     environment:
       # Empty uses the built-in detector; http://presidio:3000 (with the
       # presidio profile) uses Presidio, or both with ANON_DETECTOR combined.
-      PRESIDIO_URL: ${EXEMPLAR_PRESIDIO_URL:-}
-      ANON_DETECTOR: ${EXEMPLAR_DETECTOR:-}
+      # The EXEMPLAR_ names win; without them the application's own names
+      # (PRESIDIO_URL, ANON_DETECTOR) set in .env or the shell are kept, so
+      # a detector chosen that way is never silently replaced.
+      PRESIDIO_URL: ${EXEMPLAR_PRESIDIO_URL:-${PRESIDIO_URL:-}}
+      ANON_DETECTOR: ${EXEMPLAR_DETECTOR:-${ANON_DETECTOR:-}}
       # These are always set, empty or not, and the environment wins over
       # the config file: set the detector and URL here (in .env), not in a
       # mounted exemplar-config.toml.

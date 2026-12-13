@@ -48,6 +48,25 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   Lane` became `Ms Caitlin`). Full names are now faked first, so a lone word
   keeps the role its full name gave it, and a new lone word the native
   lists know only as a surname gets a last name.
+- Problems a Strix security scan of the native detector found:
+  - Card and IPv6 scanning took time growing with the square of the text
+    on long runs of digit groups or colons (`1234 1234 …`, `::x::x…`): 200
+    KB took about a minute, so a few uploads could hold every run slot.
+    Both now take time in step with the text.
+  - A card number, IBAN or IP address beside a hyphen (`…1111-ref`,
+    `10.0.0.1-10.0.0.50`) was found but left unchanged, while the report
+    counted it as replaced. It is now replaced.
+  - A name written surname first in a quoted header (`From: Vancliff,
+    Ottoline <…>`) was left as it was. It is now faked, sharing its fakes
+    with `Ottoline Vancliff`, and addresses of a `To:` line split at commas
+    are each read.
+  - `Dear Sarah J. Vancliff,` left the surname: the initial's dot was taken
+    for the end of the greeting. The whole name is now faked, and an
+    initial stays one letter.
+  - `docker-compose.yml` overwrote `ANON_DETECTOR` and `PRESIDIO_URL` set
+    in `.env` or the shell with empty values, so `ANON_DETECTOR=native`
+    beside a Presidio URL quietly ran Presidio. The `EXEMPLAR_` names still
+    win; without them the application's own names are kept.
 
 ### Changed
 

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/martinsuchenak/exemplar/internal/synth"
 	"github.com/martinsuchenak/exemplar/internal/textswap"
@@ -50,9 +51,13 @@ func (e *Engine) nameToken(ctx context.Context, role, token string) (string, err
 }
 
 // fakeName replaces a detected person name word by word. Known tokens keep
-// their mapping; a lone unknown word is treated as a first name.
+// their mapping; a lone word goes through loneToken. A name written surname
+// first ("Vancliff, Ottoline") keeps that order: its first word is the
+// surname, its second the given name, so it shares its fakes with
+// "Ottoline Vancliff".
 func (e *Engine) fakeName(ctx context.Context, value string) (string, error) {
 	words := wordRe.FindAllString(value, -1)
+	lastFirst := len(words) > 1 && strings.Contains(value, ",")
 	named := 0
 	var err error
 	out := wordRe.ReplaceAllStringFunc(value, func(w string) string {
@@ -62,12 +67,22 @@ func (e *Engine) fakeName(ctx context.Context, value string) (string, error) {
 		named++
 		var fake string
 		switch {
+		case lastFirst && named == 2:
+			fake, err = e.nameToken(ctx, roleFirst, w)
+		case lastFirst:
+			fake, err = e.nameToken(ctx, roleLast, w)
 		case named == 1 && len(words) > 1:
 			fake, err = e.nameToken(ctx, roleFirst, w)
 		case len(words) == 1:
 			fake, err = e.loneToken(ctx, w)
 		default:
 			fake, err = e.nameToken(ctx, roleLast, w)
+		}
+		// An initial stays an initial ("Sarah J. Lane" gives "Kenneth
+		// M. Huang"), the first letter of its fake.
+		if utf8.RuneCountInString(w) == 1 && fake != "" {
+			r, _ := utf8.DecodeRuneInString(fake)
+			fake = string(r)
 		}
 		return matchCase(w, fake)
 	})

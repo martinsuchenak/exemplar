@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNewDetector(t *testing.T) {
@@ -118,6 +119,8 @@ func TestIPSpans(t *testing.T) {
 		"[IPv6:2001:db8::1] and ip6:2001:db8::/32":      {"2001:db8::1", "2001:db8::"},
 		"host 2001:db8::1: down":                        {"2001:db8::1"},
 		"v6:2001:db8::1":                                nil,
+		"xipv6:2001:db8::1":                             nil,
+		"src=10.0.0.1-10.0.0.50 ok":                     {"10.0.0.1", "10.0.0.50"},
 	} {
 		var got []string
 		for _, s := range ipSpans(text) {
@@ -138,6 +141,12 @@ func TestCardSpans(t *testing.T) {
 		"4111-1111-1111-1111-99":                 {"4111-1111-1111-1111"},
 		"ref 4111 1111 1111 1112 1":              nil,
 		"4111111111111111, 5555555555554444":     {"4111111111111111", "5555555555554444"},
+		// A long run: only its first five groups and fewer are tried.
+		"4111 1111 1111 1111 1 2 3 4 5 6 7 8":    {"4111 1111 1111 1111"},
+		"4111 1111 1111 1111 123":                {"4111 1111 1111 1111"},
+		"3782 822463 10005 and 3782 822463 1000": {"3782 822463 10005"},
+		"1 4111 1111 1111 1111":                  nil,
+		"4111 1111 1111 1111-ref":                {"4111 1111 1111 1111"},
 	} {
 		var got []string
 		for _, s := range cardSpans(text) {
@@ -227,5 +236,24 @@ func TestCombined(t *testing.T) {
 	boom := errors.New("boom")
 	if _, err := (Combined{External: failingDetector{err: boom}}).Detect(ctx, text, nil, 0.5); !errors.Is(err, boom) {
 		t.Errorf("external failure = %v", err)
+	}
+}
+
+// The number scanners take time in step with the text, whatever it holds:
+// long runs of digit groups ("1234 1234 …", a spreadsheet column) and of
+// failing IPv6 candidates ("::x::x…") once took time growing with the
+// square of their length, about a minute for 200 KB.
+func TestNumberScannersAreLinear(t *testing.T) {
+	for name, text := range map[string]string{
+		"digit groups":    strings.Repeat("1234 ", 40_000),
+		"single digits":   strings.Repeat("1 ", 100_000),
+		"ipv6 candidates": strings.Repeat("::x", 70_000),
+		"ipv6 after text": strings.Repeat("a", 200_000) + strings.Repeat(" ::1", 1000),
+	} {
+		start := time.Now()
+		extraSpans(text)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: %d bytes took %v", name, len(text), d)
+		}
 	}
 }

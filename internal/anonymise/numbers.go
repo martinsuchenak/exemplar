@@ -23,21 +23,36 @@ func extraSpans(text string) []Span {
 
 // cardSpans finds payment card numbers in runs of digits. A run that is not
 // a card as a whole is tried again without its last group, then its last
-// two, so "4111 1111 1111 1111 12/27" still gives the card.
+// two, so "4111 1111 1111 1111 12/27" still gives the card. A card has at
+// most five groups, so a longer run is only tried from its first five down
+// to its first three: each run costs a few checks of its start, not one
+// per group (a spreadsheet column of "1234 1234 …" would otherwise take
+// time growing with the square of its length).
 func cardSpans(text string) []Span {
 	var spans []Span
 	for _, m := range digitRun.FindAllStringIndex(text, -1) {
-		v := text[m[0]:m[1]]
-		for {
-			if validCard(v) {
+		run := text[m[0]:m[1]]
+		// ends[k-1] is where the run's first k groups end: the first five
+		// separators, or every one and the run's end when it has fewer.
+		var ends []int
+		for i := 0; i < len(run) && len(ends) < 5; i++ {
+			if run[i] == ' ' || run[i] == '-' {
+				ends = append(ends, i)
+			}
+		}
+		if len(ends) < 5 {
+			ends = append(ends, len(run))
+		}
+		// The longest first (the whole run when it has five groups or
+		// fewer), then shorter ones of at least three groups.
+		for k := len(ends); k >= 1; k-- {
+			if k < len(ends) && k < 3 {
+				break
+			}
+			if v := run[:ends[k-1]]; validCard(v) {
 				spans = append(spans, Span{Start: m[0], End: m[0] + len(v), Entity: EntityCreditCard})
 				break
 			}
-			i := strings.LastIndexAny(v, " -")
-			if i < 0 || strings.Count(v[:i], " ")+strings.Count(v[:i], "-") < 2 {
-				break
-			}
-			v = v[:i]
 		}
 	}
 	return spans
@@ -125,7 +140,9 @@ var (
 	ipv4Candidate = regexp.MustCompile(`\d{1,3}(?:\.\d{1,3}){3}`)
 	ipv6Candidate = regexp.MustCompile(`(?i)[0-9a-f]*:[0-9a-f:]*:[0-9a-f:]*`)
 	// ipv6Label is what comes before an address in mail headers and SPF
-	// records ("[IPv6:2001:db8::1]", "ip6:2001:db8::/32").
+	// records ("[IPv6:2001:db8::1]", "ip6:2001:db8::/32"). It is matched
+	// against the few bytes before the address only (see afterIPv6Label), so a
+	// text of many failing candidates costs one short match each.
 	ipv6Label = regexp.MustCompile(`(?i)\bip(?:v)?6:$`)
 )
 
@@ -157,7 +174,7 @@ func ipSpans(text string) []Span {
 		if !standsAlone(text, start, end, true) {
 			// "IPv6:2001:db8::1": the label's 6 starts the candidate.
 			i := strings.IndexByte(text[start:end], ':')
-			if i < 0 || !ipv6Label.MatchString(text[:start+i+1]) {
+			if i < 0 || !afterIPv6Label(text, start+i+1) {
 				continue
 			}
 			start += i + 1
@@ -171,6 +188,14 @@ func ipSpans(text string) []Span {
 		}
 	}
 	return spans
+}
+
+// afterIPv6Label reports whether text[:end] ends in an IPv6 label. Only the last
+// eight bytes are read: "ipv6:" and one byte before it for the word
+// boundary fit, and a regexp anchored at the end alone would otherwise scan
+// the whole text before each candidate.
+func afterIPv6Label(text string, end int) bool {
+	return ipv6Label.MatchString(text[max(0, end-8):end])
 }
 
 // validIPv6 reports whether v is an IPv6 address with a group of two or

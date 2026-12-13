@@ -210,10 +210,14 @@ with their defaults:
 To run Presidio, set both `COMPOSE_PROFILES=presidio` and
 `EXEMPLAR_PRESIDIO_URL=http://presidio:3000`; one without the other leaves
 Presidio idle or exemplar without a detector it can reach. Add
-`EXEMPLAR_DETECTOR=combined` to run the native detector with it. Compose
-always sets these variables, empty or not, and the environment wins over the
-config file, so set the detector and URL in `.env`, not in a mounted
-`exemplar-config.toml`.
+`EXEMPLAR_DETECTOR=combined` to run the native detector with it. Without
+the `EXEMPLAR_` names, Compose passes on `PRESIDIO_URL` and `ANON_DETECTOR`
+from `.env` or the shell instead, so a detector chosen under the
+application's own names is kept, and a contradictory pair (`native` with a
+URL) still stops the server at start rather than quietly running
+Presidio. Compose always sets these variables, empty or not, and the
+environment wins over the config file, so set the detector and URL in
+`.env`, not in a mounted `exemplar-config.toml`.
 Presidio takes a minute or two to load its model after it starts; until it
 is up, anonymising answers "the anonymiser's detector is unavailable; try
 again later" and everything else works.
@@ -305,7 +309,9 @@ Then:
 # The anonymisation key (optional: without it, ingest stays off)
 nomad var put nomad/jobs/exemplar anon_key=$(openssl rand -hex 32)
 
-nomad job run -var image=ghcr.io/martinsuchenak/exemplar:0.6.0 exemplar.nomad
+# A release with the native detector (after 0.6.0); an older image
+# ignores the detector variable and will not ingest without Presidio.
+nomad job run -var image=ghcr.io/martinsuchenak/exemplar:<version> exemplar.nomad
 
 # The first admin key
 nomad alloc exec -task exemplar <alloc-id> exemplar bootstrap

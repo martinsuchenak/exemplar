@@ -445,3 +445,54 @@ func TestLoneSurnameKeepsItsRole(t *testing.T) {
 		t.Errorf("alone = %q, want %q", alone.Data, want)
 	}
 }
+
+// A card, IBAN or IP address beside a hyphen is replaced, not only found:
+// the scanners take it there, so the replacer must too.
+func TestNumbersBesideHyphensAreReplaced(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := "Card 4111 1111 1111 1111-expiry 12/27\nsrc=10.0.0.1-10.0.0.50 dst=203.0.113.9\nGB82WEST12345698765432-REF01\n"
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte(in)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"4111 1111 1111 1111", "10.0.0.1", "10.0.0.50", "203.0.113.9", "GB82WEST12345698765432"} {
+		if strings.Contains(string(out.Data), v) {
+			t.Errorf("%q survives in %q", v, out.Data)
+		}
+	}
+	// What stands beside it stays.
+	for _, v := range []string{"-expiry 12/27", "src=", "-REF01"} {
+		if !strings.Contains(string(out.Data), v) {
+			t.Errorf("%q lost from %q", v, out.Data)
+		}
+	}
+}
+
+// A name written surname first shares its fakes with the same name written
+// given name first, and keeps the order; an initial stays one letter.
+func TestSurnameFirstAndInitials(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := "From: Vancliff, Ottoline <o@client.example>\nSent: Monday\n\nDear Sarah J. Lane,\nPlease see.\n\nThanks,\nOttoline Vancliff\n"
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte(in)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`From: (\S+), (\S+) <[^>]*>\nSent: Monday\n\nDear (\S+) (\S)\. (\S+),\nPlease see\.\n\nThanks,\n(\S+) (\S+)\n`).FindStringSubmatch(string(out.Data))
+	if m == nil {
+		t.Fatalf("out = %q", out.Data)
+	}
+	if m[1] != m[7] || m[2] != m[6] {
+		t.Errorf("header %s, %s does not match sign-off %s %s", m[1], m[2], m[6], m[7])
+	}
+	for _, v := range []string{"Vancliff", "Ottoline", "Sarah", "Lane"} {
+		if strings.Contains(string(out.Data), v) {
+			t.Errorf("%q survives in %q", v, out.Data)
+		}
+	}
+}

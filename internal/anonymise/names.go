@@ -246,6 +246,16 @@ var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|sent by)[ \t
 // headerName is the display name of one address in such a line.
 var headerName = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<|\[mailto:|\(|$)`)
 
+// headerLastFirst is a display name written surname first, as Outlook and
+// many company directories write it: "Vancliff, Ottoline" or "Lane, Sarah
+// J.", quoted or not, with or without an address after it.
+var headerLastFirst = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+,[ \t]*\p{Lu}[\p{L}\p{M}'’.-]*(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,2})"?[ \t]*(?:<|\[mailto:|\(|$)`)
+
+// addressSep splits the addresses of a header line: at a semicolon, or at a
+// comma after an address ("Sarah Lane <s@…>, Tom Hall <t@…>"). A comma
+// anywhere else may be inside a surname-first name.
+var addressSep = regexp.MustCompile(`;|[>\])][ \t]*,`)
+
 // nameFinder holds one text's words and what has been found in it.
 type nameFinder struct {
 	l     *nameLists
@@ -309,6 +319,17 @@ func (f *nameFinder) endsGreeting(end int) bool {
 	return rest == "" || strings.ContainsRune(",!.:\r\n", rune(rest[0]))
 }
 
+// greetingWords counts the words of ws[j:j+n] that are not initials.
+func (f *nameFinder) greetingWords(j, n int) int {
+	c := 0
+	for _, w := range f.ws[j : j+n] {
+		if !w.initial() {
+			c++
+		}
+	}
+	return c
+}
+
 // nameSpans returns the people's names the native detector finds in text.
 func nameSpans(text string) []Span {
 	f := &nameFinder{l: lists(), text: text, ws: nameWords(text)}
@@ -339,7 +360,13 @@ func (f *nameFinder) words() {
 			if titles[ws[j].key] {
 				continue // "Dear Ms Lane": the title rule takes it
 			}
-			for n := min(f.run(j), 2); n > 0; n-- {
+			// Two name words at most, initials aside ("Dear Sarah J.
+			// Vancliff,"); the name never ends on an initial, whose dot
+			// would otherwise look like the greeting's end.
+			for n := f.run(j); n > 0; n-- {
+				if f.greetingWords(j, n) > 2 || n > 1 && ws[j+n-1].initial() {
+					continue
+				}
 				if f.endsGreeting(ws[j+n-1].end) {
 					f.add(ws[j].start, ws[j+n-1].end, true)
 					i = j + n - 1
@@ -409,11 +436,21 @@ func (f *nameFinder) headers() {
 	for _, m := range addressHeader.FindAllStringSubmatchIndex(f.text, -1) {
 		value := f.text[m[2]:m[3]]
 		off := m[2]
-		for part := range strings.SplitSeq(value, ";") {
-			if n := headerName.FindStringSubmatchIndex(part); n != nil {
+		for _, cut := range append(addressSep.FindAllStringIndex(value, -1), []int{len(value), len(value)}) {
+			// A cut after an address keeps the ">" with its part.
+			end := cut[0]
+			if cut[0] < len(value) && value[cut[0]] != ';' {
+				end++
+			}
+			part := f.text[off : m[2]+end]
+			n := headerName.FindStringSubmatchIndex(part)
+			if n == nil {
+				n = headerLastFirst.FindStringSubmatchIndex(part)
+			}
+			if n != nil {
 				f.headerName(off+n[2], off+n[3])
 			}
-			off += len(part) + 1
+			off = m[2] + cut[1]
 		}
 	}
 }
