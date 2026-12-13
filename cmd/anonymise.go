@@ -335,6 +335,10 @@ func summarise(cmd *cli.Command, inputs []anonymiseInput, res *scrub.Result, che
 			}
 			_, _ = fmt.Fprintln(stderr, line)
 		}
+		// Shown even with --quiet: the output may hold personal data.
+		if f.Error == "" && f.Unreplaced > 0 {
+			_, _ = fmt.Fprintf(stderr, "exemplar: %s: %d values found could not be replaced and may still be in the output; check it (--check lists what came through).\n", inputs[i].name, f.Unreplaced)
+		}
 	}
 	if cmd.GetBool("check") {
 		printChecks(checks)

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/mail"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -591,5 +592,122 @@ func TestThirdScanCases(t *testing.T) {
 	text := "From: Sydney, Australia (AU)\n\nWe ship from Sydney.\n"
 	if out := anonymiseText(t, text); !strings.Contains(out, "We ship from Sydney.") {
 		t.Errorf("a place was taken for a name: %q", out)
+	}
+}
+
+// spanDetector finds each of its values wherever it stands, even inside a
+// word, as a model can.
+type spanDetector struct{ values []string }
+
+func (d spanDetector) Detect(_ context.Context, text string, _ []string, _ float64) ([]Span, error) {
+	var out []Span
+	for _, v := range d.values {
+		for i := 0; ; {
+			j := strings.Index(text[i:], v)
+			if j < 0 {
+				break
+			}
+			out = append(out, Span{Start: i + j, End: i + j + len(v), Entity: EntityPerson})
+			i += j + len(v)
+		}
+	}
+	return out, nil
+}
+
+func TestCountOnlyWhatWasReplaced(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), spanDetector{values: []string{"Tallow"}}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// "Tallow" is found only inside a word, where no name is replaced.
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte("Sent from Tallowmere, call 0412 345 678.\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Unreplaced != 1 || len(out.Replacements) != 1 {
+		t.Errorf("unreplaced %d, replacements %v", out.Unreplaced, out.Report())
+	}
+	for _, l := range out.Report() {
+		if l.Original == "Tallow" {
+			t.Error("the report claims a replacement that did not happen")
+		}
+	}
+	// A part of a longer value that was replaced is not unreplaced.
+	e2, err := New(testKey(t), defaultProfile(t), spanDetector{values: []string{"Rufus Tallow", "Rufus"}}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = e2.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte("Rufus Tallow agreed.\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Unreplaced != 0 || strings.Contains(string(out.Data), "Rufus") {
+		t.Errorf("unreplaced %d, out %q", out.Unreplaced, out.Data)
+	}
+}
+
+func TestFourthScanCases(t *testing.T) {
+	for text, gone := range map[string][]string{
+		// A labelled pattern no longer wins over a card or IP address, and
+		// a value found only beside a hyphen is replaced whatever won it.
+		"Account Number 4111 1111 1111 1111-expiry 12/27\n": {"4111 1111 1111 1111"},
+		"A/C # 4111 1111 1111 1111-refund\n":                {"4111 1111 1111 1111"},
+		"Mobile 192.168.1.20-ref is the host\n":             {"192.168.1.20"},
+		// A window over a reference number and a card's head.
+		"Order: 6107 5017 8567 4111 1111 1111 1111\n": {"4111", "1111"},
+		// Header names with a department, and names split at commas.
+		"To: Ottoline Vancliff (Sales),\n Rufus Tallow (AU)\nSubject: hi\n\nOttoline Vancliff and Rufus Tallow met.\n": {"Ottoline", "Vancliff", "Rufus", "Tallow"},
+		"To: Ottoline Vancliff, Rufus Tallow\nSubject: hi\n\nOttoline Vancliff and Rufus Tallow met.\n":                {"Ottoline", "Vancliff", "Rufus", "Tallow"},
+	} {
+		out := anonymiseText(t, text)
+		for _, v := range gone {
+			if strings.Contains(out, v) {
+				t.Errorf("%q kept in %q", v, out)
+			}
+		}
+	}
+}
+
+func TestCardsAGroupPerCell(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"cards.tsv": "name\tcard\tqty\nSarah Lane\t4111\t1111\t1111\t1111\t7\n",
+		"cards.csv": "name,card,qty\nSarah Lane,4111,1111,1111,1111,7\n",
+	} {
+		out, err := e.Anonymise(context.Background(), File{Name: name, Data: []byte(data)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(out.Data); strings.Contains(s, "1111") || !strings.HasSuffix(s, "7\n") {
+			t.Errorf("%s: %q", name, s)
+		}
+	}
+	f := newFound(defaultProfile(t))
+	cardCells([]string{"12", "4111", "1111", "1111", "1111", "x"}, f)
+	cardCells([]string{"1234", "5678", "9012"}, f)
+	if len(f.entities) != 2 || f.entities["4111"] != EntityCreditCard || f.entities["1111"] != EntityCreditCard {
+		t.Errorf("entities = %v", f.entities)
+	}
+}
+
+func TestMergeNumberSpans(t *testing.T) {
+	got := mergeNumberSpans([]Span{
+		{Start: 0, End: 5, Entity: EntityPerson},
+		{Start: 10, End: 20, Entity: EntityPhone},
+		{Start: 15, End: 30, Entity: EntityCreditCard},
+		{Start: 30, End: 35, Entity: EntityPhone}, // touching, not overlapping
+		{Start: 2, End: 4, Entity: EntityPerson},
+	})
+	want := []Span{
+		{Start: 0, End: 5, Entity: EntityPerson},
+		{Start: 2, End: 4, Entity: EntityPerson},
+		{Start: 10, End: 30, Entity: EntityCreditCard},
+		{Start: 30, End: 35, Entity: EntityPhone},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v", got)
 	}
 }

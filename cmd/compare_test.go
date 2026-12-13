@@ -171,3 +171,42 @@ func TestCompareCombinedWithPresidio(t *testing.T) {
 		t.Errorf("comparison = %+v", c)
 	}
 }
+
+// TestCompareDetectorsSaysWhereTextGoes checks the Presidio notice (host
+// only) and that a charset, which the file's sender wrote, is named only
+// with --show.
+func TestCompareDetectorsSaysWhereTextGoes(t *testing.T) {
+	hermetic(t)
+	compareReference = anonymisetest.Detector{Names: []string{"Priya Okonkwo"}}
+	t.Cleanup(func() { compareReference = nil })
+	dir := compareFiles(t)
+	sjis := "From: a@b.example\r\nTo: c@d.example\r\nContent-Type: text/plain; charset=x-sender-secret\r\n\r\nhi\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "d.eml"), []byte(sjis), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PRESIDIO_URL", "http://user:pw@127.0.0.1:1/analyzer")
+
+	_, errOut, err := runCLIWith(t, "", "compare-detectors", dir, "--candidate", "combined", "--reference", "native")
+	if err == nil {
+		t.Fatal("no error from a Presidio that is not there")
+	}
+	if !strings.Contains(errOut, "sending the files' text to Presidio at http://127.0.0.1:1 ") || strings.Contains(errOut, "pw") || strings.Contains(errOut, "analyzer") {
+		t.Errorf("stderr = %q", errOut)
+	}
+
+	t.Setenv("PRESIDIO_URL", "")
+	_, errOut, err = runCLIWith(t, "", "compare-detectors", dir)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	if strings.Contains(errOut, "x-sender-secret") || !strings.Contains(errOut, "d.eml: unsupported charset (--show names it)") {
+		t.Errorf("stderr = %q", errOut)
+	}
+	if strings.Contains(errOut, "Presidio at") {
+		t.Errorf("notice without a URL: %q", errOut)
+	}
+	_, errOut, err = runCLIWith(t, "", "compare-detectors", dir, "--show")
+	if err != nil || !strings.Contains(errOut, "x-sender-secret") {
+		t.Errorf("err = %v, stderr = %q", err, errOut)
+	}
+}

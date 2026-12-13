@@ -106,6 +106,10 @@ exemplar anonymise in/ --out-dir anon --quiet --check-json - \
   4 replacements`, plus attachments rewritten and parts dropped);
   `--quiet` removes it. Then the unreviewed warning, and last, when a file
   failed, the error (`exemplar: 1 of 3 files failed`).
+- **`exemplar: <file>: N values found could not be replaced`** (shown even
+  with `--quiet`) means personal data the anonymiser found may still be in
+  that output. Do not use or share the file: tell the user, and run the
+  same command with `--check` so they can see what came through.
 - **Exit status** is non-zero when any file failed. A failed file writes
   nothing to stdout; with `--out-dir` the other files are still written.
 - **Dropped parts** (a DOCX's or XLSX's macros, an RTF's embedded objects, a PDF's scripts and embedded files) are listed

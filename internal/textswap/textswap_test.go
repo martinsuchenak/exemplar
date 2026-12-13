@@ -100,3 +100,37 @@ func TestMatchesAreWhatApplyReplaces(t *testing.T) {
 		t.Error("an empty replacer matched")
 	}
 }
+
+func TestUsed(t *testing.T) {
+	r, err := NewSets(Sets{AnyCase: map[string]string{"Tallow": "Grant", "A & B": "C & D", "Rufus": "Ian"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Apply("Tallowmere and TALLOW")
+	r.Apply("<p>A &amp; B</p>")
+	if !r.Used("Tallow") || !r.Used("tallow") || !r.Used("A & B") || r.Used("Rufus") || r.Used("nope") {
+		t.Errorf("used: Tallow %v, A & B %v, Rufus %v", r.Used("Tallow"), r.Used("A & B"), r.Used("Rufus"))
+	}
+	var none *Replacer
+	if none.Used("x") {
+		t.Error("nil replacer used")
+	}
+}
+
+func TestWordBounded(t *testing.T) {
+	for _, c := range []struct {
+		s          string
+		start, end int
+		want       bool
+	}{
+		{"x 4111-ref", 2, 6, false},
+		{"x 4111 ref", 2, 6, true},
+		{"Tallowmere", 0, 6, false},
+		{"a@acme.example", 2, 14, true},
+		{"a@Sarah", 2, 7, false},
+	} {
+		if got := WordBounded(c.s, c.start, c.end); got != c.want {
+			t.Errorf("WordBounded(%q, %d, %d) = %v", c.s, c.start, c.end, got)
+		}
+	}
+}

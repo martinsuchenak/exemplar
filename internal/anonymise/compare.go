@@ -2,6 +2,7 @@ package anonymise
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -82,7 +83,7 @@ func CompareDetectors(ctx context.Context, reference, candidate Detector, p *Pro
 			return nil, cerr
 		}
 		if err != nil {
-			c.Failed = append(c.Failed, FileFailure{Name: file.Name, Error: err.Error()})
+			c.Failed = append(c.Failed, FileFailure{Name: file.Name, Error: compareFileError(err, keepValues)})
 			continue
 		}
 		ref, cand := newFound(p), newFound(p)
@@ -104,6 +105,16 @@ func CompareDetectors(ctx context.Context, reference, candidate Detector, p *Pro
 		c.add(file.Name, ref.entities, cand.entities, keepValues)
 	}
 	return c, nil
+}
+
+// compareFileError says why a file could not be read. A charset error
+// names the charset the file's sender wrote, which is the file's content,
+// so it is named only with keepValues.
+func compareFileError(err error, keepValues bool) string {
+	if !keepValues && errors.Is(err, mimetree.ErrCharset) {
+		return mimetree.ErrCharset.Error() + " (--show names it)"
+	}
+	return err.Error()
 }
 
 // add counts one file's values. Values match case aside, as the engine

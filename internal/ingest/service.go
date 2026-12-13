@@ -67,9 +67,12 @@ type FileResult struct {
 	AttachmentsRewritten int `json:"attachments_rewritten"`
 	DroppedHeaders       int `json:"dropped_headers"`
 	// DroppedParts counts a document's parts removed rather than rewritten.
-	DroppedParts int          `json:"dropped_parts"`
-	Error        string       `json:"error,omitempty"`
-	Report       []ReportLine `json:"report,omitempty"`
+	DroppedParts int `json:"dropped_parts"`
+	// Unreplaced counts values found that no replacement matched (see
+	// anonymise.Output.Unreplaced). It should be 0.
+	Unreplaced int          `json:"unreplaced,omitempty"`
+	Error      string       `json:"error,omitempty"`
+	Report     []ReportLine `json:"report,omitempty"`
 }
 
 // Result is the outcome of an ingest.
@@ -255,7 +258,7 @@ func (s *Service) Ingest(ctx context.Context, actor principal.Principal, dataset
 			continue
 		}
 		fr.Replacements, fr.Attachments, fr.DroppedHeaders, fr.DroppedParts = len(out.Replacements), out.Attachments, len(out.DroppedHeaders), len(out.DroppedParts)
-		fr.AttachmentsRewritten = out.AttachmentsRewritten
+		fr.AttachmentsRewritten, fr.Unreplaced = out.AttachmentsRewritten, out.Unreplaced
 		if req.DryRun {
 			fr.Report = out.Report()
 			res.Files = append(res.Files, fr)

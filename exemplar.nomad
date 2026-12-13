@@ -29,7 +29,7 @@ variable "detector" {
 
   validation {
     condition     = contains(["native", "presidio", "combined"], var.detector)
-    error_message = "detector must be native, presidio or combined."
+    error_message = "Detector must be native, presidio or combined."
   }
 }
 
@@ -46,7 +46,7 @@ variable "runs" {
 
   validation {
     condition     = var.runs >= 1 && var.runs <= 16
-    error_message = "runs must be from 1 to 16."
+    error_message = "Runs must be from 1 to 16."
   }
 }
 

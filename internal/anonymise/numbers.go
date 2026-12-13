@@ -3,6 +3,7 @@ package anonymise
 import (
 	"net/netip"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -25,11 +26,14 @@ func extraSpans(text string) []Span {
 // at any group of a run ("Order 88213 4111 1111 1111 1111") and be followed
 // by more digits ("4111 1111 1111 1111 12/27"), so each group is tried as a
 // start, with the longest card shape first: five groups, then four, three,
-// and one (13 to 19 digits together); no shape has two. A match is skipped
-// past, so its groups start no other. Each start costs at most four checks
-// of at most 23 characters, so a run costs time in step with its length (a
-// spreadsheet column of "1234 1234 …" would otherwise take time growing
-// with the square of its length).
+// and one (13 to 19 digits together); no shape has two. Windows that
+// overlap are merged into one span: a window over a reference number and
+// the head of a card can pass the check by chance, and taking it alone
+// would leave the card's other groups ("6107 5017 8567 4111 1111 1111
+// 1111"), so the number beside a card is replaced with it instead. Each
+// start costs at most four checks of at most 23 characters, so a run costs
+// time in step with its length (a spreadsheet column of "1234 1234 …"
+// would otherwise take time growing with the square of its length).
 func cardSpans(text string) []Span {
 	var spans []Span
 	for _, m := range digitRun.FindAllStringIndex(text, -1) {
@@ -43,22 +47,107 @@ func cardSpans(text string) []Span {
 				start = i + 1
 			}
 		}
-		for g := 0; g < len(starts); g++ {
-			for _, k := range []int{5, 4, 3, 1} {
-				if g+k > len(starts) {
+		from, to := -1, -1 // the groups of the span being merged
+		emit := func() {
+			if from >= 0 {
+				spans = append(spans, Span{Start: m[0] + starts[from], End: m[0] + ends[to-1], Entity: EntityCreditCard})
+			}
+		}
+		for g := range starts {
+			if k := cardAt(run, starts, ends, g); k > 0 {
+				if from >= 0 && g < to {
+					to = max(to, g+k)
 					continue
 				}
-				v := run[starts[g]:ends[g+k-1]]
-				if len(v) > 23 || !validCard(v) {
-					continue
-				}
-				spans = append(spans, Span{Start: m[0] + starts[g], End: m[0] + ends[g+k-1], Entity: EntityCreditCard})
-				g += k - 1
-				break
+				emit()
+				from, to = g, g+k
+			}
+		}
+		emit()
+	}
+	return spans
+}
+
+// mergeNumberSpans joins number spans that overlap into one, of the type
+// that wins (see priority): a phone pattern over a reference number and a
+// card that shares a group with it ("6107 5017 8567" and "5017 8567 4111
+// 1111 1111 1111") would otherwise be two values, and the replacer, taking
+// the first at each place, would leave the rest of the card. Other spans
+// pass as they are. Every span must lie inside the text.
+func mergeNumberSpans(spans []Span) []Span {
+	var nums, out []Span
+	for _, s := range spans {
+		if digitEntities[s.Entity] {
+			nums = append(nums, s)
+		} else {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(nums, func(i, j int) bool { return nums[i].Start < nums[j].Start })
+	for i := 0; i < len(nums); {
+		m := nums[i]
+		for i++; i < len(nums) && nums[i].Start < m.End; i++ {
+			m.End = max(m.End, nums[i].End)
+			if priority[nums[i].Entity] > priority[m.Entity] {
+				m.Entity = nums[i].Entity
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// cardAt returns how many groups of a run, from group g, make the longest
+// card there (5, 4, 3 or 1), or 0 for none.
+func cardAt(run string, starts, ends []int, g int) int {
+	for _, k := range []int{5, 4, 3, 1} {
+		if g+k > len(starts) {
+			continue
+		}
+		if v := run[starts[g]:ends[g+k-1]]; len(v) <= 23 && validCard(v) {
+			return k
+		}
+	}
+	return 0
+}
+
+// cardCells adds the cells of a table row that hold one card between them,
+// a group per cell ("4111", "1111", "1111", "1111"): three to five cells
+// next to each other, each of digits only, that make a card joined. Each
+// cell is replaced on its own, so each is added on its own.
+func cardCells(row []string, f *found) {
+	for g := 0; g < len(row); g++ {
+		for _, k := range []int{5, 4, 3} {
+			if g+k > len(row) {
+				continue
+			}
+			cells := row[g : g+k]
+			if !allDigitCells(cells) || !validCard(strings.Join(cells, " ")) {
+				continue
+			}
+			for _, c := range cells {
+				f.add(c, EntityCreditCard)
+			}
+			g += k - 1
+			break
+		}
+	}
+}
+
+// allDigitCells reports whether every cell is one to six digits, the size
+// of a card's group.
+func allDigitCells(cells []string) bool {
+	for _, c := range cells {
+		if len(c) == 0 || len(c) > 6 {
+			return false
+		}
+		for i := 0; i < len(c); i++ {
+			if c[i] < '0' || c[i] > '9' {
+				return false
 			}
 		}
 	}
-	return spans
+	return true
 }
 
 // validCard reports whether v is a payment card number as written (16

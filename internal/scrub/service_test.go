@@ -541,3 +541,28 @@ func TestCheckerListsUnchangedValues(t *testing.T) {
 		t.Error("checked an .xls")
 	}
 }
+
+// inWordDetector finds "Tallow" even inside a word, where no name is
+// replaced, so the value is found and left as it was.
+type inWordDetector struct{}
+
+func (inWordDetector) Detect(_ context.Context, text string, _ []string, _ float64) ([]anonymise.Span, error) {
+	if i := strings.Index(text, "Tallow"); i >= 0 {
+		return []anonymise.Span{{Start: i, End: i + len("Tallow"), Entity: anonymise.EntityPerson}}, nil
+	}
+	return nil, nil
+}
+
+func TestUnreplacedIsReported(t *testing.T) {
+	local, err := app.LocalAnonymiser(app.LocalConfig{Detector: inWordDetector{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := local.Anonymise(ctx, principal.Principal{}, scrub.Request{}, []anonymise.File{{Name: "a.txt", Data: []byte("Sent from Tallowmere.\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := res.Files[0]; f.Error != "" || f.Unreplaced != 1 || f.Replacements != 0 {
+		t.Errorf("result = %+v", f)
+	}
+}

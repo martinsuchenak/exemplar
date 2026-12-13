@@ -118,6 +118,9 @@ func (h *Handler) Anonymise(w http.ResponseWriter, r *http.Request) {
 	hd.Set("X-Exemplar-Attachments", strconv.Itoa(f.Attachments))
 	hd.Set("X-Exemplar-Attachments-Rewritten", strconv.Itoa(f.AttachmentsRewritten))
 	hd.Set("X-Exemplar-Dropped-Headers", strconv.Itoa(f.DroppedHeaders))
+	if f.Unreplaced > 0 {
+		hd.Set("X-Exemplar-Unreplaced", strconv.Itoa(f.Unreplaced))
+	}
 	if len(f.DroppedParts) > 0 {
 		hd.Set("X-Exemplar-Dropped-Parts", strings.Join(f.DroppedParts, ","))
 	}

@@ -78,6 +78,8 @@ func reportIngest(cmd *cli.Command, res *ingest.Result) error {
 		}
 		if f.Error != "" {
 			status, failed = "failed: "+f.Error, failed+1
+		} else if f.Unreplaced > 0 {
+			status += fmt.Sprintf(", %d found values left unchanged: review it", f.Unreplaced)
 		}
 		rows[i] = []string{f.Name, orDash(f.FixtureName), strconv.Itoa(f.Replacements), strconv.Itoa(f.Attachments), strconv.Itoa(f.DroppedHeaders), strconv.Itoa(f.DroppedParts), status}
 	}

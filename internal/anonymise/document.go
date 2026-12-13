@@ -131,7 +131,7 @@ func (h docHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 	if again.shape() != d.shape() {
 		return nil, errors.New("anonymising changed the file's structure")
 	}
-	return &Output{Data: encode(out), Replacements: pairs, Entities: f.entities}, nil
+	return &Output{Data: encode(out), Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}, nil
 }
 
 // detectChunk is about how much text goes to the detector at once. A
@@ -148,9 +148,17 @@ func (e *Engine) detectTexts(ctx context.Context, texts []docText, f *found) err
 		chunk.Reset()
 		return err
 	}
+	// row holds a table row's cells, which come before the row's own text,
+	// for cards written a group per cell.
+	var row []string
 	for _, t := range texts {
 		if t.column != "" {
+			row = append(row, strings.TrimSpace(t.value))
 			continue
+		}
+		if t.entity == "" && len(row) > 0 {
+			cardCells(row, f)
+			row = row[:0]
 		}
 		if labelled(t) {
 			f.add(t.value, t.entity)

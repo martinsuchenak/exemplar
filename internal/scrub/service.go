@@ -64,6 +64,10 @@ type FileResult struct {
 	DroppedHeaders       int `json:"dropped_headers"`
 	// DroppedParts are a document's parts removed rather than rewritten.
 	DroppedParts []string `json:"dropped_parts,omitempty"`
+	// Unreplaced counts values found in the file that no replacement
+	// matched, so they may still be in the output (see
+	// anonymise.Output.Unreplaced). It should be 0.
+	Unreplaced int `json:"unreplaced,omitempty"`
 	// Error is set for a file that failed while the others went ahead. On
 	// the server a detector failure is only anonymise.DetectorUnavailable.
 	Error string `json:"error,omitempty"`
@@ -246,7 +250,7 @@ func (r *Run) Anonymise(ctx context.Context, req Request, files []anonymise.File
 		}
 		fr.Name, fr.Format, fr.Data = unique(names, out.Name), out.Format, out.Data
 		fr.Replacements, fr.Attachments, fr.DroppedHeaders, fr.DroppedParts = len(out.Replacements), out.Attachments, len(out.DroppedHeaders), out.DroppedParts
-		fr.AttachmentsRewritten = out.AttachmentsRewritten
+		fr.AttachmentsRewritten, fr.Unreplaced = out.AttachmentsRewritten, out.Unreplaced
 		if req.Report {
 			fr.Report = out.Report()
 		}

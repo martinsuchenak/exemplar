@@ -103,6 +103,40 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     `PRESIDIO_URL` or `anonymiser.presidio_url` was set. It now says so
     on stderr, naming the host; `--presidio-url ""` keeps the text on the
     machine.
+- Problems a fourth Strix scan found:
+  - The replacement count and the report counted every value found, even
+    one no replacement changed, so a run could print `1 replacements`
+    and list a fake while the output was the input. They now count only
+    what was changed. A value found but changed nowhere is counted as
+    unreplaced: `anonymise` warns on stderr (even with `--quiet`),
+    `ingest` shows it in its status column, and the API returns
+    `unreplaced` and `X-Exemplar-Unreplaced`. The counts in reports drop
+    for that reason too: a part of a longer name (`Priya` in `Priya
+    Okonkwo`) is no longer counted as its own replacement.
+  - A label in front of a card number or IP address (`Account Number
+    4111 1111 1111 1111-expiry`, `Mobile 192.168.1.20-ref`) made the
+    value a bank account or phone number, which beside a hyphen was left
+    as it was. Card numbers, IBANs and IP addresses now win over labelled
+    patterns, and any value found only beside a hyphen or inside an
+    identifier is replaced there.
+  - A window over a reference number and the head of a card could pass
+    the card check and leave the card's other groups (`6107 5017 8567
+    4111 1111 1111 1111`). Overlapping card windows, and number values
+    that overlap, are now taken as one.
+  - Cards written a group per table cell (`4111,1111,1111,1111`) were not
+    found. Three to five cells of digits next to each other that make a
+    card are now replaced.
+  - The fix for `From: Sydney, Australia (AU)` dropped `From: Ottoline
+    Vancliff (Sales)`. A name of two or more words with brackets after it
+    is taken again. `To: Ottoline Vancliff, Rufus Tallow` is now split
+    at the comma; before, neither name was replaced.
+  - `compare-detectors` sent the text to a Presidio URL from
+    `PRESIDIO_URL` or the config file without saying so, while its help
+    called it local. It now names the host on stderr, and its help says
+    the text goes to Presidio. A charset a file names is no longer
+    printed in its skip reason without `--show`.
+  - `exemplar.nomad`'s validation messages now start with a capital, as
+    older Nomad versions require.
 
 ### Changed
 

@@ -445,19 +445,81 @@ func (f *nameFinder) headers() {
 				end = cut[1] - 1
 			}
 			part := f.text[off : m[2]+end]
-			if n := headerName.FindStringSubmatchIndex(part); n != nil {
-				if address, nothing := afterName(part[n[3]:]); address || nothing {
-					f.headerName(off+n[2], off+n[3])
-				} else {
-					f.unaddressedName(off+n[2], off+n[3])
+			if pieces := commaNames(part); pieces != nil {
+				for _, p := range pieces {
+					f.headerPart(off+p[0], part[p[0]:p[1]])
 				}
-			} else if n := headerLastFirst.FindStringSubmatchIndex(part); n != nil {
-				address, _ := afterName(part[n[3]:])
-				f.lastFirstName(off+n[2], off+n[3], address)
+			} else {
+				f.headerPart(off, part)
 			}
 			off = m[2] + cut[1]
 		}
 	}
+}
+
+// headerPart reads one address of a header line, part, at text[off:].
+func (f *nameFinder) headerPart(off int, part string) {
+	if n := headerName.FindStringSubmatchIndex(part); n != nil {
+		switch address, nothing := afterName(part[n[3]:]); {
+		case address || nothing:
+			f.headerName(off+n[2], off+n[3])
+		default:
+			f.bracketedName(off+n[2], off+n[3])
+		}
+	} else if n := headerLastFirst.FindStringSubmatchIndex(part); n != nil {
+		address, _ := afterName(part[n[3]:])
+		f.lastFirstName(off+n[2], off+n[3], address)
+	}
+}
+
+// headerWord is a capitalised word of a display name.
+var headerWord = regexp.MustCompile(`\p{Lu}[\p{L}\p{M}'’.-]*`)
+
+// commaNames splits a header address part that is several display names
+// with no addresses, "Ottoline Vancliff, Rufus Tallow", at its commas, and
+// returns each name's offsets in part; nil when it is not that. Each piece
+// must hold two capitalised words or more, so a surname-first name ("Lane,
+// Sarah J.", one word before its comma) is left whole.
+func commaNames(part string) [][2]int {
+	if !strings.Contains(part, ",") || strings.ContainsAny(part, "<>[]()@") {
+		return nil
+	}
+	var pieces [][2]int
+	start := 0
+	for i := 0; i <= len(part); i++ {
+		if i < len(part) && part[i] != ',' {
+			continue
+		}
+		piece := part[start:i]
+		if len(headerWord.FindAllString(piece, 3)) < 2 || strings.TrimLeft(piece, " \t\r\n\"") == "" {
+			return nil
+		}
+		pieces = append(pieces, [2]int{start, i})
+		start = i + 1
+	}
+	return pieces
+}
+
+// bracketedName adds text[start:end], a display name followed by brackets
+// that hold no address ("Ottoline Vancliff (Sales)"). Two to four words, all
+// capitalised and none a common word or one that is never a name, are taken
+// as a header name, as they are with nothing after them; one word ("Sydney
+// (AU)") or a common word goes through the stricter check of
+// unaddressedName.
+func (f *nameFinder) bracketedName(start, end int) {
+	name := strings.TrimRight(f.text[start:end], ". \t")
+	nw := nameWords(name)
+	if len(nw) < 2 || len(nw) > 4 {
+		f.unaddressedName(start, end)
+		return
+	}
+	for _, w := range nw {
+		if !w.capital || f.l.never[w.key] || f.l.common[w.key] || inList(f.l.org, w.key) {
+			f.unaddressedName(start, end)
+			return
+		}
+	}
+	f.add(start, start+len(name), true)
 }
 
 // headerName adds text[start:end], a display name from a header, when its

@@ -67,6 +67,12 @@ func TestNameSpans(t *testing.T) {
 		{"place with a country code", "From: Sydney, Australia (AU)\n\nWe ship from Sydney.", nil},
 		{"one word with a code", "From: Sydney (AU)\n\nWe ship from Sydney.", nil},
 		{"name with a department", "From: Sarah Okonkwo (Sales)\nSent: Monday", []string{"Sarah Okonkwo"}},
+		{"unlisted name with a department", "From: Ottoline Vancliff (Sales)\n\nVancliff agreed.", []string{"Ottoline Vancliff", "Vancliff"}},
+		{"folded names with brackets", "To: Ottoline Vancliff (Sales),\n Rufus Tallow (AU)\nSubject: hi\n", []string{"Ottoline Vancliff", "Rufus Tallow"}},
+		// Display names with no addresses, split at their commas.
+		{"names split at commas", "To: Ottoline Vancliff, Rufus Tallow\n\nTallow agreed.", []string{"Ottoline Vancliff", "Rufus Tallow", "Tallow"}},
+		{"three names", "Cc: Ottoline Vancliff, Rufus Tallow, Ida Marlow\n", []string{"Ida Marlow", "Ottoline Vancliff", "Rufus Tallow"}},
+		{"surname first not split", "From: Okonkwo, Sarah J.\nSent: Monday", []string{"Okonkwo, Sarah J", "Sarah"}},
 		{"name with an address in brackets", "From: Ottoline Vancliff (o@x.example)\nSent: Monday", []string{"Ottoline Vancliff"}},
 		{"surname first, address in brackets", "From: Vancliff, Ottoline (o@x.example)", []string{"Vancliff, Ottoline"}},
 		// A bare address ends its part at a comma too, and folded lines

@@ -233,7 +233,7 @@ func (h ooxmlHandler) anonymise(ctx context.Context, e *Engine, file File) (*Out
 	if err != nil {
 		return nil, err
 	}
-	out := &Output{Replacements: pairs, Entities: f.entities}
+	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
 	if out.Data, err = pkg.rewrite(ctx, e, rep, out); err != nil {
 		return nil, err
 	}

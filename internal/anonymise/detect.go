@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/martinsuchenak/exemplar/internal/textswap"
 )
 
 // Entity types the anonymiser handles.
@@ -61,8 +63,12 @@ var digitEntities = map[string]bool{
 
 // priority decides between two types found for the same text: the more
 // specific wins (an email over a URL, a company over an organisation).
+// Card numbers, IBANs and IP addresses, whose checks hold, win over the
+// patterns that take any digits after a label ("Account Number 4111 …",
+// "Mobile 192.168.1.20").
 var priority = map[string]int{
 	EntityContentID: 10, EntityEmail: 9, EntityURL: 8, EntityCompany: 7, EntityStreet: 7, EntityABN: 6,
+	EntityCreditCard: 7, EntityIBAN: 7, EntityIP: 7,
 	EntityBankAccount: 6, EntityTFN: 6, EntityMedicare: 6, EntityPhone: 6, EntityMoney: 5, EntityPerson: 4,
 	EntityOrganization: 3,
 }
@@ -499,10 +505,33 @@ func patternSpans(text string) []Span {
 type found struct {
 	profile  *Profile
 	entities map[string]string
+	// spanned holds the values found at a place in a text, and bounded
+	// those of them found at least once at word boundaries (see addIn).
+	spanned, bounded map[string]bool
 }
 
 func newFound(p *Profile) *found {
-	return &found{profile: p, entities: map[string]string{}}
+	return &found{profile: p, entities: map[string]string{}, spanned: map[string]bool{}, bounded: map[string]bool{}}
+}
+
+// addIn adds value, found in text[start:end], and notes whether it stands
+// there at word boundaries. A value found only beside a hyphen or inside an
+// identifier ("…1111-expiry", "192.168.1.20-ref") would be left as it was
+// by the word-boundary replacer, so sets puts it in the loose set.
+func (f *found) addIn(text string, start, end int, value, entity string) {
+	f.add(value, entity)
+	clean := cleanValue(value)
+	if _, ok := f.entities[clean]; !ok {
+		return
+	}
+	i := strings.Index(text[start:end], clean)
+	if i < 0 {
+		return
+	}
+	f.spanned[clean] = true
+	if textswap.WordBounded(text, start+i, start+i+len(clean)) {
+		f.bounded[clean] = true
+	}
 }
 
 // cleanValue trims the space and punctuation around a found value. A value

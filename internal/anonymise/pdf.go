@@ -99,7 +99,7 @@ func (pdfHandler) anonymise(ctx context.Context, e *Engine, file File) (*Output,
 	// in a standard font too.
 	redraw := pdfRedraw{}
 	for attempt := 1; ; attempt++ {
-		out := &Output{Replacements: pairs, Entities: f.entities}
+		out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
 		redo, err := d.rewrite(ctx, rep, redraw, out)
 		if err != nil {
 			return nil, err

@@ -389,6 +389,7 @@ func (c *Client) AnonymiseFile(ctx context.Context, req scrub.Request, name stri
 	out.Attachments, _ = strconv.Atoi(h.Get("X-Exemplar-Attachments"))
 	out.AttachmentsRewritten, _ = strconv.Atoi(h.Get("X-Exemplar-Attachments-Rewritten"))
 	out.DroppedHeaders, _ = strconv.Atoi(h.Get("X-Exemplar-Dropped-Headers"))
+	out.Unreplaced, _ = strconv.Atoi(h.Get("X-Exemplar-Unreplaced"))
 	if v := h.Get("X-Exemplar-Dropped-Parts"); v != "" {
 		out.DroppedParts = strings.Split(v, ",")
 	}

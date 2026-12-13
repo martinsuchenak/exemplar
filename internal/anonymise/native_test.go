@@ -151,7 +151,10 @@ func TestCardSpans(t *testing.T) {
 		"12 3782 822463 10005 34":                 {"3782 822463 10005"},
 		"4111 1111 1111 1111 5555 5555 5555 4444": {"4111 1111 1111 1111", "5555 5555 5555 4444"},
 		"1234 5678 9012 3456 7890":                nil,
-		"4111 1111 1111 1111-ref":                 {"4111 1111 1111 1111"},
+		// A window over the number before a card passes by chance: the
+		// overlapping windows make one span.
+		"Order: 6107 5017 8567 4111 1111 1111 1111": {"5017 8567 4111 1111 1111 1111"},
+		"4111 1111 1111 1111-ref":                   {"4111 1111 1111 1111"},
 	} {
 		var got []string
 		for _, s := range cardSpans(text) {

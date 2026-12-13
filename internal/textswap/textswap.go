@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 )
@@ -25,11 +26,19 @@ type Replacer struct {
 	// keys are every key, longest first, for falling back to a shorter
 	// match where the longest is rejected.
 	keys []string
+
+	mu sync.Mutex
+	// used holds the originals (as given, before HTML escaping) that a
+	// match has replaced, for Used.
+	used map[string]bool
 }
 
 type entry struct {
 	key, to string
 	mode    mode
+	// src is the original as given; key differs from it in an
+	// HTML-escaped form ("A &amp; B" for "A & B").
+	src string
 }
 
 // mode is how a key matches.
@@ -74,8 +83,8 @@ func NewSets(sets Sets) (*Replacer, error) {
 	r := &Replacer{lookup: map[string]entry{}, written: map[string]entry{}}
 	esc := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 	var keys []string
-	put := func(v, to string, m mode) {
-		e := entry{key: v, to: to, mode: m}
+	put := func(v, to string, m mode, src string) {
+		e := entry{key: v, to: to, mode: m, src: src}
 		if _, ok := r.written[v]; !ok {
 			r.written[v] = e
 		}
@@ -95,9 +104,9 @@ func NewSets(sets Sets) (*Replacer, error) {
 		}
 		sort.Strings(vs)
 		for _, v := range vs {
-			put(v, set[v], m)
+			put(v, set[v], m, v)
 			if ev := esc.Replace(v); ev != v {
-				put(ev, esc.Replace(set[v]), m)
+				put(ev, esc.Replace(set[v]), m, v)
 			}
 		}
 	}
@@ -172,9 +181,57 @@ func (r *Replacer) Matches(s string) []Match {
 			continue
 		}
 		out = append(out, Match{Start: start, End: end, To: to})
+		r.markUsed(s[start:end])
 		i = end
 	}
 	return out
+}
+
+// entryFor returns the entry answering for orig as written in a text.
+func (r *Replacer) entryFor(orig string) (entry, bool) {
+	e, ok := r.written[orig]
+	if !ok {
+		e, ok = r.lookup[strings.ToLower(orig)]
+	}
+	return e, ok
+}
+
+func (r *Replacer) markUsed(orig string) {
+	e, ok := r.entryFor(orig)
+	if !ok {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.used == nil {
+		r.used = map[string]bool{}
+	}
+	r.used[e.src] = true
+}
+
+// Used reports whether a match found so far (by Apply or Matches) replaced
+// orig, an original given to the Replacer, in any case or HTML-escaped. An
+// original never matched was found but is still in the text wherever it
+// stands, unless it was only ever part of a longer original that matched.
+func (r *Replacer) Used(orig string) bool {
+	if r == nil {
+		return false
+	}
+	e, ok := r.entryFor(orig)
+	if !ok {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.used[e.src]
+}
+
+// WordBounded reports whether s[start:end] stands where an AnyCase or Exact
+// key would match: at word boundaries, with no '-' beside it (and no '@' or
+// '.' before it unless it is a domain). A value that never stands so must
+// go in Loose to be replaced at all.
+func WordBounded(s string, start, end int) bool {
+	return boundaryBefore(s, start, domainRe.MatchString(s[start:end])) && boundaryAfter(s, end)
 }
 
 // accept returns the replacement for the match s[start:end], or for the
@@ -198,10 +255,7 @@ func (r *Replacer) accept(s string, start, end int) (int, string, bool) {
 
 func (r *Replacer) check(s string, start, end int) (string, bool) {
 	orig := s[start:end]
-	e, ok := r.written[orig]
-	if !ok {
-		e, ok = r.lookup[strings.ToLower(orig)]
-	}
+	e, ok := r.entryFor(orig)
 	if !ok {
 		return "", false
 	}

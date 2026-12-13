@@ -69,13 +69,27 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
-| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`); digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
+| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`), or written a group per table cell (three to five cells of digits next to each other in a row, each then replaced wherever it stands alone in the file); when a window over the number before a card also passes the check, both are replaced as one; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
 | IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off; beside a hyphen (`…432-REF01`) it is still replaced | Fake digits, letters and layout kept |
 | IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`, with a `::` at either end kept as part of it, `fe80::`, `::2024`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
 | Street addresses, PO boxes | Pattern | A synthetic street address |
 | Message-ID, In-Reply-To, References, Content-ID | Header and `cid:` | Keyed hashes, so threads and inline images still match |
 | Attachments | MIME disposition and type | A synthetic file of the same format, renamed `attachment-<hex>.<ext>`; or, with a profile's `attachments = "anonymise"`, rewritten in place when the anonymiser reads its format (see [Attachments](#attachments)) |
+
+**What gets counted.** A value found at a place in the text is replaced
+wherever it stands as a word in the file. One found only beside a hyphen
+or inside an identifier (`…1111-expiry`, `192.168.1.20-ref`) is replaced
+there too, whichever pattern won it, except a name, which is replaced only
+as a word. Number values that overlap (a phone pattern over a reference
+number and the card beside it) are taken as one. The replacement count
+and the report list only what a replacement actually changed: a value
+found but changed nowhere is left out of both and counted as unreplaced
+instead. The CLI then says on stderr, even with `--quiet`, how many values
+could not be replaced; `ingest` shows it in the status column, the API in
+`X-Exemplar-Unreplaced` and `unreplaced`. It should never happen; when it
+does, read the output (`--check` lists what came through) before using it.
+The values themselves are never printed.
 
 Images keep their size class. mail-processor treats images under 50 KB as
 signature images. A replacement stays on the same side of that line: PNG and
@@ -660,7 +674,7 @@ names from the text itself, with word lists embedded in the binary
 | After a title (`Mr`, `Mrs`, `Ms`, `Dr`, `Prof`, `Sir`…) | `Please call Mr Lane` | `Lane` |
 | After a greeting that opens a line, one or two name words (initials aside) then ending the line or followed by `,` `!` `.` `:`; an initial's dot does not end the greeting | `Hi Sarah,` · `Dear Ms Vancliff` · `Dear Sarah J. Vancliff,` | `Sarah` · `Vancliff` · `Sarah J. Vancliff` |
 | On the line after a sign-off, when that line is only one to four capitalised words, one of them a known given name or surname | `Kind regards,`⏎`Petra Vancliff` | `Petra Vancliff` |
-| Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), with the lines folded onto them (starting with a space or tab), every address of a line (split at `;`, or at `,` after an address in brackets or bare, `noreply@…, Rufus Tallow <…>`); brackets after a name count as an address only when they hold an `@` (`Sydney (AU)` is not one); a name written surname first with an address after it, or, as a name with only brackets after it, without one when it has two to four words, one a known given name or surname and none a common word (not `Sydney, Australia (AU)`; `Sarah Okonkwo (Sales)`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
+| Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), with the lines folded onto them (starting with a space or tab), every address of a line (split at `;`, or at `,` after an address in brackets or bare, `noreply@…, Rufus Tallow <…>`); brackets after a name count as an address only when they hold an `@`, and a name of two to four capitalised words with other brackets after it is still taken (`Ottoline Vancliff (Sales)`; one word, `Sydney (AU)`, is not); display names with no addresses are split at their commas when each holds two capitalised words or more (`To: Ottoline Vancliff, Rufus Tallow`; not `Lane, Sarah J.`); a name written surname first with an address after it, or, as a name with only brackets after it, without one when it has two to four words, one a known given name or surname and none a common word (not `Sydney, Australia (AU)`; `Sarah Okonkwo (Sales)`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
 | A known given name and the capitalised words after it, one space apart (up to four; past the second only list words and initials) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
 | A capitalised word before a known surname that is not also an ordinary word, not at the start of a sentence | `ask Ottoline Shah` | the name |
 | A known given name alone | `Priya will send it` | `Priya` |
@@ -671,9 +685,12 @@ part of a hyphenated name on its own (`Shah-Patel`).
 
 A name written surname first (`Vancliff, Ottoline`) is faked in that
 order with the same fakes as `Ottoline Vancliff`, and an initial is faked
-as one letter (`Sarah J. Lane` gives `Kenneth M. Huang`). A name in any
-alphabet is faked word by word (`Иван Петров`, `Łukasz Żebrowski`), with
-fakes from the same lists.
+as one letter (`Sarah J. Lane` gives `Kenneth M. Huang`). A name found in
+any alphabet is faked word by word (`Иван Петров`, `Łukasz Żebrowski`),
+with fakes from the same lists. The native detector finds names in prose
+only in alphabets with capital letters: a Chinese, Arabic, Hebrew, Thai or
+Japanese name in a document's text is not found unless it is in an email's
+address headers (or Presidio, with a model for that language, finds it).
 
 It leaves alone given names that are also ordinary words or places (`Will`,
 `May`, `Grace`, `Victoria`) unless a cue or a known surname goes with them
@@ -698,7 +715,11 @@ data. The lists are plain text, one word per line: add to them and rebuild.
 ## Comparing detectors
 
 Before turning Presidio off, or before adding it, measure what each
-detector finds on your own data, on the machine that holds it:
+detector finds on your own data, on the machine that holds it. Every
+comparison asks Presidio (two different detectors always include
+`presidio` or `combined`), so the files' text goes to the Presidio at
+`--presidio-url`, which is also read from `PRESIDIO_URL` and
+`anonymiser.presidio_url`; the command names its host on stderr first:
 
 ```bash
 exemplar compare-detectors ./sample-mail --presidio-url http://localhost:3000
@@ -722,7 +743,9 @@ stop words and name checks), once per detector, with no names known in
 advance; nothing is replaced or stored. A value counts once per file and
 case aside, as the engine replaces it everywhere in a file in any case; one
 both found counts as `BOTH` even when they typed it differently. A file
-named twice is compared once. When Presidio fails, the command says what it
+named twice is compared once. A file that cannot be read is skipped with
+its reason; a charset the file names is left out of that reason unless
+`--show` is given, since the file's sender wrote it. When Presidio fails, the command says what it
 returned (the status) but not what it said back, which can quote your text,
 unless `--show` is given. `RECALL` is the share of Presidio's values native found too.
 `--reference` and `--candidate` compare any two detectors: `--candidate

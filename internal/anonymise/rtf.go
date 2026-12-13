@@ -604,7 +604,7 @@ func (rtfHandler) anonymise(ctx context.Context, e *Engine, file File) (*Output,
 	if err != nil {
 		return nil, err
 	}
-	out := &Output{Replacements: pairs, Entities: f.entities}
+	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
 	if out.Data, err = d.rewrite(ctx, e, rep, out); err != nil {
 		return nil, err
 	}

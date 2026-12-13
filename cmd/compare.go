@@ -22,12 +22,14 @@ func init() {
 }
 
 // compareDetectorsCmd measures one detector against another (native against
-// Presidio by default) on the user's own files, on this machine: counts by default, the values only one
-// found with --show. Nothing is stored or sent anywhere but to Presidio.
+// Presidio by default) on the user's own files: counts by default, the
+// values only one found with --show. Nothing is stored; the text goes to
+// Presidio, which every comparison asks (two different detectors always
+// include presidio or combined), so the command says where first.
 func compareDetectorsCmd() *cli.Command {
 	return &cli.Command{
 		Name:      "compare-detectors",
-		Usage:     "Compare what two detectors (native and Presidio by default) find in files, on this machine",
+		Usage:     "Compare what two detectors (native and Presidio by default) find in files; the text goes to Presidio",
 		Arguments: []cli.Argument{&cli.StringArg{Name: "file", Usage: "Files or directories", Required: true}},
 		MaxArgs:   cli.UnlimitedArgs,
 		Flags: []cli.Flag{
@@ -79,6 +81,10 @@ func compareDetectorsCmd() *cli.Command {
 					return fmt.Errorf("reading %s: %w", p, err)
 				}
 				files = append(files, anonymise.File{Name: p, Data: data})
+			}
+			if u := cmd.GetString("presidio-url"); u != "" {
+				// The URL may come from PRESIDIO_URL or the config file.
+				_, _ = fmt.Fprintf(stderr, "exemplar: sending the files' text to Presidio at %s (from --presidio-url, PRESIDIO_URL or anonymiser.presidio_url).\n", presidioHost(u))
 			}
 			c, err := app.CompareDetectors(ctx, app.CompareConfig{
 				ReferenceKind: cmd.GetString("reference"),
