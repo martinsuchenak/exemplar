@@ -622,3 +622,46 @@ func TestXLSXAttachmentFormat(t *testing.T) {
 		t.Errorf("NameFor = %s", NameFor(FormatXLSX))
 	}
 }
+
+// A card written a group per cell is found in a sheet too, as strings
+// (shared or inline) or as numbers, and changed only in those cells.
+func TestXLSXCardAGroupPerCell(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	book := `<workbook ` + xNS + ` ` + rNS + `><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`
+	is := func(v string) string { return `<c t="inlineStr"><is><t>` + v + `</t></is></c>` }
+	num := func(v string) string { return `<c><v>` + v + `</v></c>` }
+	for name, row := range map[string]string{
+		"inline":  is("4111") + is("1111") + is("1111") + is("1111"),
+		"numbers": num("4111") + num("1111") + num("1111") + num("1111"),
+	} {
+		sheet := `<worksheet ` + xNS + `><sheetData><row>` + is("Card number") + `</row><row>` + row + `</row>` +
+			`<row>` + is("Box") + num("1111") + `</row></sheetData></worksheet>`
+		out, err := e.Anonymise(ctx, File{Name: "c.xlsx", Data: minimalXLSX(t, book, sheet)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := unzipped(t, out.Data, "xl/worksheets/sheet1.xml")
+		if strings.Contains(got, ">4111<") || strings.Count(got, ">1111<") != 1 {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	shared := `<sst ` + xNS + `><si><t>Card number</t></si><si><t>4111</t></si><si><t>1111</t></si></sst>`
+	sheet := `<worksheet ` + xNS + `><sheetData><row><c t="s"><v>0</v></c></row><row>` +
+		`<c t="s"><v>1</v></c><c t="s"><v>2</v></c><c t="s"><v>2</v></c><c t="s"><v>2</v></c></row></sheetData></worksheet>`
+	out, err := e.Anonymise(ctx, File{Name: "c.xlsx", Data: minimalXLSX(t, book, sheet, [2]string{"xl/sharedStrings.xml", xmlH + shared})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := unzipped(t, out.Data, "xl/sharedStrings.xml"); strings.Contains(got, ">4111<") {
+		t.Errorf("shared: %s", got)
+	}
+}
+
+func unzipped(t *testing.T, data []byte, name string) string {
+	t.Helper()
+	_, parts := unzip(t, data)
+	return parts[name]
+}

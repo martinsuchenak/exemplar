@@ -87,14 +87,31 @@ func (e *Engine) learnNames(ctx context.Context, texts []docText) error {
 	return nil
 }
 
-// docReplacements detects what is personal in a document's texts and
-// returns the replacements and the replacer that applies them.
-func (e *Engine) docReplacements(ctx context.Context, texts []docText) (map[string]string, *found, *replacer, error) {
+// cellTable is a document of table rows, where a card can be written a
+// group per cell (see cardRuns).
+type cellTable interface {
+	tableRows() [][]tableCell
+	// setCell makes v cell i of row r's new value, in place of what the
+	// replacer makes of it.
+	setCell(r, i int, v string)
+}
+
+// docReplacements detects what is personal in a document's texts, and the
+// cards written a group per cell in its table rows (nil for none), and
+// returns the replacements and the replacer that applies them. Each such
+// card is added whole, so it is reported and replaced wherever it stands
+// joined; its cells are changed only where it stands, by fakeCells, since
+// a group on its own ("2023") is no card elsewhere.
+func (e *Engine) docReplacements(ctx context.Context, texts []docText, rows [][]tableCell) (map[string]string, *found, *replacer, error) {
 	f := newFound(e.profile)
 	if err := e.detectTexts(ctx, texts, f); err != nil {
 		return nil, nil, nil, err
 	}
 	f.dropFragments()
+	f.cards = cardRuns(rows)
+	for _, c := range f.cards {
+		f.add(c.card, EntityCreditCard)
+	}
 	pairs, err := e.replacements(ctx, f)
 	if err != nil {
 		return nil, nil, nil, err
@@ -116,9 +133,17 @@ func (h docHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 	if err != nil {
 		return nil, err
 	}
-	pairs, f, rep, err := e.docReplacements(ctx, d.texts())
+	var rows [][]tableCell
+	table, isTable := d.(cellTable)
+	if isTable {
+		rows = table.tableRows()
+	}
+	pairs, f, rep, err := e.docReplacements(ctx, d.texts(), rows)
 	if err != nil {
 		return nil, err
+	}
+	if isTable {
+		fakeCells(f, pairs, table.setCell)
 	}
 	out, err := d.rewrite(rep)
 	if err != nil {
@@ -131,7 +156,18 @@ func (h docHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 	if again.shape() != d.shape() {
 		return nil, errors.New("anonymising changed the file's structure")
 	}
-	return &Output{Data: encode(out), Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}, nil
+	return &Output{Data: encode(out), Replacements: pairs, Entities: f.entities, rep: rep, found: f}, nil
+}
+
+// fakeCells gives the cells of each card written a group per cell its
+// fake's digits, cut to the cells' lengths.
+func fakeCells(f *found, pairs map[string]string, set func(r, i int, v string)) {
+	for _, c := range f.cards {
+		values := cellFakes(c, pairs[c.card])
+		for i, v := range values {
+			set(c.row, c.first+i, v)
+		}
+	}
 }
 
 // detectChunk is about how much text goes to the detector at once. A
@@ -148,17 +184,9 @@ func (e *Engine) detectTexts(ctx context.Context, texts []docText, f *found) err
 		chunk.Reset()
 		return err
 	}
-	// row holds a table row's cells, which come before the row's own text,
-	// for cards written a group per cell.
-	var row []string
 	for _, t := range texts {
 		if t.column != "" {
-			row = append(row, strings.TrimSpace(t.value))
 			continue
-		}
-		if t.entity == "" && len(row) > 0 {
-			cardCells(row, f)
-			row = row[:0]
 		}
 		if labelled(t) {
 			f.add(t.value, t.entity)

@@ -126,8 +126,9 @@ frozen ones included, and is audit-logged.
 An **IngestResult** is `{"batch", "profile", "key_id", "dry_run", "files":
 […]}`. Each file is `{"name", "fixture_id", "fixture_name", "replacements",
 "attachments", "attachments_rewritten", "dropped_headers", "dropped_parts", "unreplaced", "error", "report"}`
-(`unreplaced`, left out when 0, counts values found that no replacement
-changed, so they may still be in the fixture: review it; see
+(`unreplaced`, left out when 0, counts values found that are still in the
+fixture, read back after rewriting (beside a hyphen, inside an
+identifier): review it; see
 [anonymisation.md](anonymisation.md#what-is-replaced))
 (`dropped_parts` counts a document's parts removed rather than rewritten, such
 as a DOCX's macros); `error` is set for a
@@ -148,7 +149,7 @@ server with no anonymiser configured. See [anonymisation.md](anonymisation.md).
 
 The anonymise tool stores nothing and never returns original data.
 
-- **One file:** the response body is the file. `Content-Type` is the format's (`text/markdown`, `application/json`, …), and `Content-Disposition` carries the fake file name. `X-Exemplar-Format`, `X-Exemplar-Replacements`, `X-Exemplar-Attachments`, `X-Exemplar-Attachments-Rewritten` and `X-Exemplar-Dropped-Headers` describe it, `X-Exemplar-Unreplaced` (sent only when not 0) counts values found that no replacement changed, so they may still be in the file, and `X-Exemplar-Dropped-Parts` lists a document's dropped parts, comma-separated, when there are any. A file that cannot be read gets `400` with the usual JSON error; one that fails because the detector did gets `503` (see below).
+- **One file:** the response body is the file. `Content-Type` is the format's (`text/markdown`, `application/json`, …), and `Content-Disposition` carries the fake file name. `X-Exemplar-Format`, `X-Exemplar-Replacements`, `X-Exemplar-Attachments`, `X-Exemplar-Attachments-Rewritten` and `X-Exemplar-Dropped-Headers` describe it, `X-Exemplar-Unreplaced` (sent only when not 0) counts values found that are still in the file when it is read back, and `X-Exemplar-Dropped-Parts` lists a document's dropped parts, comma-separated, when there are any. A file that cannot be read gets `400` with the usual JSON error; one that fails because the detector did gets `503` (see below).
 - **Several files** (multipart) are one batch sharing fakes. The zip holds each file under its fake name and `manifest.json`: `{"profile", "linked", "files": [{"name", "format", "replacements", "attachments", "attachments_rewritten", "dropped_headers", "dropped_parts", "unreplaced", "error"}]}`, in the order sent (`dropped_parts` is a list of part names, left out when empty: Office's own parts by name, any other DOCX or XLSX part by a keyed name, a PDF's by what they are (`JavaScript`, `embedded files`…), so none is the sender's text). A failed file has an `error` and no entry in the zip.
 - **Detector failures:** when Presidio (the `presidio` detector) cannot be reached, answers with an error status or sends something unreadable, the file's error is only `the anonymiser's detector is unavailable; try again later`. The detector's URL, host and network error stay on the server, unlogged. Ingest reports the same error per file.
 - **Every response** carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox` and `X-Exemplar-Unreviewed: true`.

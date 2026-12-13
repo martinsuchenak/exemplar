@@ -181,7 +181,8 @@ func (e *Engine) Anonymise(ctx context.Context, f File) (*Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	out.settle()
+	texts, rerr := readText(ctx, def.handler, File{Name: f.Name, Data: out.Data}, 0)
+	out.settle(texts, rerr == nil)
 	out.Format, out.Name = def.format, e.fakeFileName(def.prefix, f.Name)
 	return out, nil
 }

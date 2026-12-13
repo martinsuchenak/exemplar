@@ -229,11 +229,19 @@ func (h ooxmlHandler) anonymise(ctx context.Context, e *Engine, file File) (*Out
 	if err != nil {
 		return nil, err
 	}
-	pairs, f, rep, err := e.docReplacements(ctx, pkg.texts())
+	var rows [][]tableCell
+	var set func(r, i int, v string)
+	if x, ok := pkg.state.(*xlsxBook); ok {
+		rows, set = x.tableRows(pkg)
+	}
+	pairs, f, rep, err := e.docReplacements(ctx, pkg.texts(), rows)
 	if err != nil {
 		return nil, err
 	}
-	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
+	if set != nil {
+		fakeCells(f, pairs, set)
+	}
+	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, found: f}
 	if out.Data, err = pkg.rewrite(ctx, e, rep, out); err != nil {
 		return nil, err
 	}

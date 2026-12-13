@@ -600,11 +600,11 @@ func (rtfHandler) anonymise(ctx context.Context, e *Engine, file File) (*Output,
 	if err != nil {
 		return nil, err
 	}
-	pairs, f, rep, err := e.docReplacements(ctx, d.texts())
+	pairs, f, rep, err := e.docReplacements(ctx, d.texts(), nil)
 	if err != nil {
 		return nil, err
 	}
-	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
+	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, found: f}
 	if out.Data, err = d.rewrite(ctx, e, rep, out); err != nil {
 		return nil, err
 	}

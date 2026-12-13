@@ -112,6 +112,7 @@ func TestAnonymiseArguments(t *testing.T) {
 		"drop --local":                   {"anonymise", md, "--local", "--patterns-only", "--link-registry"},
 		"--report needs --local":         {"anonymise", md, "--report"},
 		"--patterns-only is for --local": {"anonymise", md, "--patterns-only", "--api-key", "exm_x"},
+		"--detector is for --local":      {"anonymise", md, "--detector", "native", "--api-key", "exm_x"},
 	} {
 		if _, _, err := runCLIWith(t, anonMD, args...); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v: err = %v, want %q", args, err, want)
@@ -131,6 +132,14 @@ func TestAnonymiseOnTheServer(t *testing.T) {
 	if err != nil || !strings.Contains(errOut, "1 parts dropped (word/vbaProject.bin)") {
 		t.Errorf("docx: %v\n%s", err, errOut)
 	}
+
+	// A detector from the environment is often the server's own setting,
+	// so it does not stop a run on the server as --detector does.
+	t.Setenv("ANON_DETECTOR", "native")
+	if _, errOut, err := runCLIWith(t, string(anonymisetest.DOCX("Wendy")), "anonymise", "-", "--format", "docx", "--output", filepath.Join(t.TempDir(), "b.docx"), "--server", s.url, "--api-key", member); err != nil {
+		t.Errorf("ANON_DETECTOR on the server: %v\n%s", err, errOut)
+	}
+	t.Setenv("ANON_DETECTOR", "")
 
 	// One file goes up raw and comes back as it went.
 	out, errOut, err := runCLIWith(t, anonMD, "anonymise", "-", "--name", "notes.md", "--server", s.url, "--api-key", member)

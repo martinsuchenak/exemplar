@@ -69,7 +69,7 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
-| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`), or written a group per table cell (three to five cells of digits next to each other in a row, each then replaced wherever it stands alone in the file); when a window over the number before a card also passes the check, both are replaced as one; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
+| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`), or written a group per cell of a CSV, TSV or XLSX table (three to five cells of one to six digits in adjacent columns, as text or as numbers, in a table that names a card: `card`, `Visa`, `Mastercard` or `Amex` in a cell before them in the row, in the row above or in the table's first row; ordinary figures join into a valid card about one row in ten, so without a label none is taken), whose cells are changed only there, so a group elsewhere (`2023`) stays; an XLSX shared string is one copy, so it changes in every cell that uses it; when a window over the number before a card also passes the check, both are replaced as one; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
 | IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off; beside a hyphen (`…432-REF01`) it is still replaced | Fake digits, letters and layout kept |
 | IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`, with a `::` at either end kept as part of it, `fe80::`, `::2024`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
@@ -78,18 +78,30 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | Attachments | MIME disposition and type | A synthetic file of the same format, renamed `attachment-<hex>.<ext>`; or, with a profile's `attachments = "anonymise"`, rewritten in place when the anonymiser reads its format (see [Attachments](#attachments)) |
 
 **What gets counted.** A value found at a place in the text is replaced
-wherever it stands as a word in the file. One found only beside a hyphen
-or inside an identifier (`…1111-expiry`, `192.168.1.20-ref`) is replaced
-there too, whichever pattern won it, except a name, which is replaced only
-as a word. Number values that overlap (a phone pattern over a reference
-number and the card beside it) are taken as one. The replacement count
-and the report list only what a replacement actually changed: a value
-found but changed nowhere is left out of both and counted as unreplaced
-instead. The CLI then says on stderr, even with `--quiet`, how many values
-could not be replaced; `ingest` shows it in the status column, the API in
-`X-Exemplar-Unreplaced` and `unreplaced`. It should never happen; when it
-does, read the output (`--check` lists what came through) before using it.
-The values themselves are never printed.
+wherever it stands as a word in the file. A number (phone, card, account,
+tax and Medicare numbers, amounts, IBANs, IP addresses) is replaced
+beside a hyphen or inside an identifier too (`INC-0412 345 678`,
+`…1111-expiry`, `192.168.1.20-ref`), since no letter or digit stands next
+to it there; so is any other value found only in such places, except a
+name, which is replaced only as a word. A one-word name that is also an
+ordinary word (`Brook` after `Anna Brook`, `Grace`) is replaced only as
+written or in capitals, never as `the brook`. Number values that overlap
+(a phone pattern over a reference number and the card beside it) are taken
+as one. The replacement count and the report list only what a replacement
+actually changed. Then the output is read back as `--check` reads it, and
+every value found (by the detector or from the headers) is looked for in
+it, in any case (an exact-case name as written or in capitals), wherever
+no letter or digit stands beside it: `Lane` in `Lane-2024.pdf`,
+`vancliff` in `vancliff_budget.xlsx`, or a name replaced in one CSV column
+and left in another. A place inside a fake does not count (`A$5` in the
+fake `A$5,713`), and neither does a value that is also one of the fakes.
+Each value still there is counted as unreplaced. The CLI then says on
+stderr, even with `--quiet`, how many values may still be in the output;
+`ingest` shows it in the status column, the API in `X-Exemplar-Unreplaced`
+and `unreplaced`. When it is not 0, read the output (`--check` lists what
+came through) before using it. The values themselves are never printed.
+A value whose fake is itself is kept, not counted: a one-digit amount
+(`A$5`), since a number's first digit is kept for its size.
 
 Images keep their size class. mail-processor treats images under 50 KB as
 signature images. A replacement stays on the same side of that line: PNG and
@@ -565,6 +577,10 @@ back. For a report from the server, use `ingest --dry-run`.
 even with `--local`; the command then says so on stderr, naming the host.
 `--presidio-url ""` keeps the text on this machine.
 `--patterns-only` is the old name for `--detector native`, still accepted.
+Without `--local`, `--detector` or `--patterns-only` on the command line
+is refused, since the server reads the file with its own detector (which
+may send it to Presidio); one set in `ANON_DETECTOR` or the config file is
+ignored, as it is as often the server's own setting.
 
 Over HTTP the tool is `POST /api/v1/anonymise` (see [api.md](api.md)); it is
 not an MCP tool, since real data would pass through an agent before it is

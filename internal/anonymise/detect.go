@@ -508,6 +508,11 @@ type found struct {
 	// spanned holds the values found at a place in a text, and bounded
 	// those of them found at least once at word boundaries (see addIn).
 	spanned, bounded map[string]bool
+	// exact holds the values replaced only as written or in capitals (see
+	// Engine.sets).
+	exact map[string]bool
+	// cards are the cards written a group per table cell (see cardRuns).
+	cards []cardRun
 }
 
 func newFound(p *Profile) *found {

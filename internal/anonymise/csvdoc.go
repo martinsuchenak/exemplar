@@ -13,6 +13,8 @@ type csvDoc struct {
 	text  string
 	comma byte
 	rows  [][]csvField
+	// set holds new cell values by row and column (see setCell).
+	set map[[2]int]string
 }
 
 // csvField is one cell: its bytes in the file (quotes included) and its value.
@@ -114,12 +116,34 @@ func (d *csvDoc) texts() []docText {
 	return out
 }
 
+// tableRows returns every row's cells, the label row too.
+func (d *csvDoc) tableRows() [][]tableCell {
+	out := make([][]tableCell, len(d.rows))
+	for r, row := range d.rows {
+		out[r] = make([]tableCell, len(row))
+		for c, f := range row {
+			out[r][c] = tableCell{col: c, value: f.value}
+		}
+	}
+	return out
+}
+
+func (d *csvDoc) setCell(r, c int, v string) {
+	if d.set == nil {
+		d.set = map[[2]int]string{}
+	}
+	d.set[[2]int{r, c}] = v
+}
+
 func (d *csvDoc) rewrite(rep *replacer) (string, error) {
 	var b strings.Builder
 	last := 0
-	for _, row := range d.rows {
-		for _, f := range row {
-			v := rep.Apply(f.value)
+	for r, row := range d.rows {
+		for c, f := range row {
+			v, ok := d.set[[2]int{r, c}]
+			if !ok {
+				v = rep.Apply(f.value)
+			}
 			if v == f.value {
 				continue
 			}

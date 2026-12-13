@@ -89,7 +89,7 @@ func (pdfHandler) anonymise(ctx context.Context, e *Engine, file File) (*Output,
 		return nil, err
 	}
 	defer func() { d.s.close() }()
-	pairs, f, rep, err := e.docReplacements(ctx, d.texts())
+	pairs, f, rep, err := e.docReplacements(ctx, d.texts(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (pdfHandler) anonymise(ctx context.Context, e *Engine, file File) (*Output,
 	// in a standard font too.
 	redraw := pdfRedraw{}
 	for attempt := 1; ; attempt++ {
-		out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, spanned: f.spanned}
+		out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, found: f}
 		redo, err := d.rewrite(ctx, rep, redraw, out)
 		if err != nil {
 			return nil, err

@@ -1,6 +1,7 @@
 package anonymise
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"sort"
@@ -598,6 +599,55 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 			}
 		}
 	}
+}
+
+// tableRows returns the rows of every sheet, each cell with its text or
+// number, for cards written a group per cell (see cardRuns), and a function
+// that gives cell i of row r a new value. A number cell's value is
+// rewritten where it stands, and so is an inline string's. A shared
+// string changes in every cell that uses it, as Excel keeps one copy; a
+// shared string or inline string of several runs is left to the replacer.
+func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v string)) {
+	var rows [][]tableCell
+	var refs [][]xlsxCell
+	var parts []*ooxmlPart
+	for _, g := range x.grids {
+		start := len(rows)
+		for _, c := range g.cells {
+			v := ""
+			switch {
+			case c.number != nil:
+				v = c.number.text
+			case c.shared >= 0 && c.shared < len(x.shared) && x.shared[c.shared] >= 0:
+				v = pkg.units[x.shared[c.shared]].text()
+			case c.unit >= 0:
+				v = pkg.units[c.unit].text()
+			}
+			if len(rows) == start || refs[len(refs)-1][0].row != c.row {
+				rows, refs, parts = append(rows, nil), append(refs, nil), append(parts, g.part)
+			}
+			last := len(rows) - 1
+			rows[last] = append(rows[last], tableCell{col: c.col, value: v})
+			refs[last] = append(refs[last], c)
+		}
+	}
+	set := func(r, i int, v string) {
+		c := refs[r][i]
+		fake := func(context.Context, *Engine, string) (string, error) { return v, nil }
+		u := c.unit
+		switch {
+		case c.number != nil:
+			pkg.add(ooxmlUnit{part: parts[r], fake: fake, initialsOf: -1,
+				pieces: []ooxmlPiece{{start: c.number.start, end: c.number.end, value: c.number.text}}})
+			return
+		case c.shared >= 0 && c.shared < len(x.shared):
+			u = x.shared[c.shared]
+		}
+		if u >= 0 && len(pkg.units[u].pieces) == 1 && pkg.units[u].rewrite == nil {
+			pkg.units[u].fake = fake
+		}
+	}
+	return rows, set
 }
 
 func isDigits(s string) bool {

@@ -66,7 +66,9 @@ func (m *MemoryRegistry) Person(_ context.Context, hashes []string, p synth.Pers
 
 // PatternsOnly is a Detector for running without Presidio. It finds the
 // names the engine already knows (from email headers, and column or key
-// hints), as whole words, in any case; the Go patterns still find
+// hints), as whole words, in any case, except a one-word name that is
+// also a word written all in lower case ("brook" is a word, "Brook" a
+// name, "ottoline" still a name); the Go patterns still find
 // addresses, URLs, phone numbers and the rest. Names that appear only in
 // prose are missed.
 type PatternsOnly struct{}
@@ -118,6 +120,12 @@ func (PatternsOnly) Detect(_ context.Context, text string, names []string, _ flo
 				i = start + size
 				continue
 			}
+			// A one-word name that is also a word, written all in lower
+			// case, is the word ("the brook" after "Anna Brook").
+			if v := text[start:end]; strings.ToLower(v) == v && strings.ToUpper(v) != v && ordinaryWord(v) {
+				i = end
+				continue
+			}
 			spans = append(spans, Span{Start: start, End: end, Entity: EntityPerson})
 			i = end
 		}
@@ -137,4 +145,14 @@ func MediaType(f Format) string {
 		}
 	}
 	return "application/octet-stream"
+}
+
+// ordinaryWord reports whether v is one word that is also an ordinary word
+// or never a name (names/common.txt, names/nonnames.txt).
+func ordinaryWord(v string) bool {
+	if strings.ContainsAny(v, " \t") {
+		return false
+	}
+	l, k := lists(), fold(v)
+	return l.common[k] || l.never[k]
 }

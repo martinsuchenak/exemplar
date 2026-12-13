@@ -95,51 +95,48 @@ type Output struct {
 	Attachments          int
 	AttachmentsRewritten int
 	People               []PersonRole
-	// Unreplaced counts the values the detector found that no replacement
-	// matched anywhere in the file (other than inside a longer value that
-	// did), so they may still be in the output. It should be 0; a caller
-	// shows it so a reviewer looks, without the values themselves.
+	// Unreplaced counts the values found in the file (by the detector or
+	// from email headers) that are still in the output, other than inside
+	// a fake: a surname in "Lane-2024.pdf", a phone number in a ticket
+	// reference. It should be 0; a caller shows it so a reviewer looks,
+	// without the values themselves.
 	Unreplaced int
 
-	// rep is the replacer the file was rewritten with, and spanned the
-	// values found at a place in its text, for settle.
-	rep     *replacer
-	spanned map[string]bool
+	// rep is the replacer the file was rewritten with, and found what was
+	// detected in it, for settle.
+	rep   *replacer
+	found *found
 }
 
-// settle makes Replacements hold only what was replaced. A value found at
-// a place in the text that the replacer never matched is still there: it
-// is dropped, so the count and the report claim no replacement that did
-// not happen, and counted in Unreplaced, unless it was only ever part of a
-// longer value that matched ("Sarah" in "Sarah Lane"). Values not found in
-// the text (an address's forms and its company's spellings, taken from the
-// headers in case the text uses them) stay, as before.
-func (o *Output) settle() {
-	if o.rep == nil {
+// settle makes Replacements hold only what was replaced, and counts what is
+// left. A value found at a place in the text that the replacer never
+// matched was not replaced: it is dropped, so the count and the report
+// claim no replacement that did not happen. Values not found in the text
+// (an address's forms and its company's spellings, taken from the headers
+// in case the text uses them) stay, as before. Then the output's own text
+// is read back (texts, as ReadText reads it) and every value found is
+// looked for in it (see leftovers); texts is nil when the output could not
+// be read, and then every value dropped above is counted instead.
+func (o *Output) settle(texts []string, read bool) {
+	if o.rep == nil || o.found == nil {
 		return
 	}
-	var used []string
-	for orig := range o.Replacements {
-		if o.rep.Used(orig) {
-			used = append(used, strings.ToLower(orig))
+	originals := make([]string, 0, len(o.Replacements))
+	fakes := make([]string, 0, len(o.Replacements))
+	dropped := 0
+	for orig, fake := range o.Replacements {
+		originals = append(originals, orig)
+		fakes = append(fakes, fake)
+		if o.found.spanned[orig] && !o.rep.Used(orig) {
+			delete(o.Replacements, orig)
+			dropped++
 		}
 	}
-	for orig := range o.Replacements {
-		if !o.spanned[orig] || o.rep.Used(orig) {
-			continue
-		}
-		delete(o.Replacements, orig)
-		lower, inside := strings.ToLower(orig), false
-		for _, u := range used {
-			if strings.Contains(u, lower) {
-				inside = true
-				break
-			}
-		}
-		if !inside {
-			o.Unreplaced++
-		}
+	if !read {
+		o.Unreplaced = dropped
+		return
 	}
+	o.Unreplaced = leftovers(strings.Join(texts, "\n"), originals, fakes, o.found.exact)
 }
 
 // ReportLine is one replacement. It holds original data: show it to the
@@ -360,7 +357,7 @@ func (emailHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 	if err != nil {
 		return nil, err
 	}
-	out := &Output{Replacements: pairs, Entities: f.entities, DroppedHeaders: dropped, rep: rep, spanned: f.spanned}
+	out := &Output{Replacements: pairs, Entities: f.entities, DroppedHeaders: dropped, rep: rep, found: f}
 	if err := e.rewrite(ctx, root, rep, out, true); err != nil {
 		return nil, err
 	}
@@ -374,26 +371,35 @@ func (emailHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 // sets splits the replacements by how they match. Profile terms and
 // single-word company names (most often learned from an address's domain,
 // "acme" from acme.com.au) match loosely, so they are also replaced inside
-// identifiers such as "acme-prod" or "logo_acme.png". Card numbers, IBANs
-// and IP addresses match loosely too: the scanners take them beside a
-// hyphen ("10.0.0.1-10.0.0.50", "…1111-expiry"), and at word boundaries
-// the replacer would leave them as they were. Everything else matches at
+// identifiers such as "acme-prod" or "logo_acme.png". Numbers (phone, card,
+// account, tax and Medicare numbers, amounts, IBANs and IP addresses) match
+// loosely too: no letter or digit can stand beside one without changing
+// it, so beside a hyphen ("INC-0412 345 678", "…1111-expiry",
+// "10.0.0.1-10.0.0.50") it is still the same number, and at word
+// boundaries the replacer would leave it there. Everything else matches at
 // word boundaries, except a value whose every place in the text is beside
-// a hyphen or inside an identifier (whichever pattern won it: "Account
-// Number 4111 1111 1111 1111-expiry"), which would otherwise be found and
-// left as it was. Names stay at word boundaries even then, since the loose
-// set ignores case and "Grace" would take "grace" with it.
+// a hyphen or inside an identifier (whichever pattern won it), which would
+// otherwise be found and left as it was. A one-word person's name that is
+// also an ordinary word ("Brook" after "Anna Brook", "Grace") matches only
+// as written or in capitals, so it does not take "the brook" with it;
+// names stay at word boundaries for the same reason. The exact set is
+// noted in f.exact, for the count of what is left (Output.settle).
 func (e *Engine) sets(pairs map[string]string, f *found) textswap.Sets {
-	sets := textswap.Sets{AnyCase: map[string]string{}, Loose: map[string]string{}}
+	sets := textswap.Sets{AnyCase: map[string]string{}, Loose: map[string]string{}, Exact: map[string]string{}}
+	f.exact = map[string]bool{}
 	for v, fake := range pairs {
 		entity := f.entities[v]
 		single := !strings.ContainsAny(v, " \t") && len([]rune(v)) >= 4
-		number := entity == EntityCreditCard || entity == EntityIBAN || entity == EntityIP
+		number := digitEntities[entity]
 		name := entity == EntityPerson || entity == EntityOrganization || entity == EntityCompany
 		unbounded := f.spanned[v] && !f.bounded[v] && !name
-		if entity == EntityTerm || number || unbounded || (single && (entity == EntityCompany || entity == EntityOrganization)) {
+		switch {
+		case entity == EntityTerm || number || unbounded || (single && (entity == EntityCompany || entity == EntityOrganization)):
 			sets.Loose[v] = fake
-		} else {
+		case entity == EntityPerson && ordinaryWord(v):
+			sets.Exact[v] = fake
+			f.exact[v] = true
+		default:
 			sets.AnyCase[v] = fake
 		}
 	}

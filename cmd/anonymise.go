@@ -227,6 +227,14 @@ func anonymiseOnServer(ctx context.Context, cmd *cli.Command, req scrub.Request,
 	if cmd.GetBool("patterns-only") {
 		return nil, errors.New("--patterns-only is for --local; the server uses its own detector")
 	}
+	// --detector chooses how this machine reads the file; the server reads
+	// it with its own detector, which may send it to Presidio. Given on the
+	// command line it is refused rather than ignored. From
+	// ANON_DETECTOR or the config file it is the server's own setting as
+	// often as not (one config for both), so it is not.
+	if cmd.FlagSource("detector") == cli.SourceCommandLine {
+		return nil, errors.New("--detector is for --local; the server uses its own detector (anonymiser.detector on the server), which may send the text to Presidio")
+	}
 	c, err := newClient(cmd)
 	if err != nil {
 		return nil, err

@@ -137,6 +137,32 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     printed in its skip reason without `--show`.
   - `exemplar.nomad`'s validation messages now start with a capital, as
     older Nomad versions require.
+- Problems a fifth Strix scan found:
+  - The unreplaced count missed values still in the output: one replaced
+    in one place and left in another (`Call 0412 345 678 … INC-0412 345
+    678`), a name from a header or column also inside a file name or
+    reference (`Lane-2024.pdf`, `vancliff-8891`), or one inside a longer
+    value replaced elsewhere. The output is now read back and every value
+    found is looked for in it; one standing with no letter or digit
+    beside it, outside a fake, is counted. This also ends a slow-down
+    that grew with the square of a large CSV's rows.
+  - Phone, account, tax, Medicare and BSB numbers and amounts beside a
+    hyphen (`INC-0412 345 678`, `ABN 51 824 753 556-x`) were left as
+    they were. Numbers of every kind are now replaced there.
+  - Cards written a group per cell caught ordinary figures (a year beside
+    four amounts) and then changed those figures everywhere in the file,
+    prose included. They are now taken only in a table that names a card
+    (`Card number`, `Visa`…), and their cells are changed only there.
+  - Cards written a group per cell were not found in XLSX at all. They
+    now are, as text or as numbers.
+  - A place ending in a word such as `Region` (`Katherine Region`) was
+    taken for a person, and a name that is also a word (`Brook` after
+    `Anna Brook`) was replaced as the word too (`the brook`). Place words
+    now make a phrase no name, and such a name is replaced only as
+    written or in capitals.
+  - `anonymise --detector native` without `--local` ran on the server's
+    detector, which may send the text to Presidio, without a word. It is
+    now refused, as `--patterns-only` already was.
 
 ### Changed
 

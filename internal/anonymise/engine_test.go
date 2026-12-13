@@ -619,12 +619,14 @@ func TestCountOnlyWhatWasReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// "Tallow" is found only inside a word, where no name is replaced.
+	// "Tallow" is found only inside a word, where no name is replaced:
+	// the report does not claim it, and it is not left standing on its
+	// own, so it is not counted either.
 	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte("Sent from Tallowmere, call 0412 345 678.\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Unreplaced != 1 || len(out.Replacements) != 1 {
+	if out.Unreplaced != 0 || len(out.Replacements) != 1 {
 		t.Errorf("unreplaced %d, replacements %v", out.Unreplaced, out.Report())
 	}
 	for _, l := range out.Report() {
@@ -673,23 +675,51 @@ func TestCardsAGroupPerCell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string]string{
-		"cards.tsv": "name\tcard\tqty\nSarah Lane\t4111\t1111\t1111\t1111\t7\n",
-		"cards.csv": "name,card,qty\nSarah Lane,4111,1111,1111,1111,7\n",
+	for name, c := range map[string]struct{ in, keep string }{
+		// The card's cells change where it stands; "1111" elsewhere is
+		// no card and stays.
+		"cards.tsv": {"name\tcard\tqty\nSarah Lane\t4111\t1111\t1111\t1111\t7\n\t1111\n", "\n\t1111\n"},
+		"cards.csv": {"name,card,qty\nSarah Lane,4111,1111,1111,1111,7\n,1111\n", "\n,1111\n"},
+		// A label in the row itself.
+		"row.csv": {"Kim,Visa,4111,1111,1111,1111\n,1111\n", "\n,1111\n"},
+		// Ordinary figures that join into a valid card number stay, with
+		// no card label anywhere.
+		"ledger.csv": {"Year,Revenue,Costs,Staff,Vehicles\n2021,4820,3610,1240,3180\n2023,5870,4210,1340,3510\n\nThe 2023 restatement.\n",
+			"Year,Revenue,Costs,Staff,Vehicles\n2021,4820,3610,1240,3180\n2023,5870,4210,1340,3510\n\nThe 2023 restatement.\n"},
 	} {
-		out, err := e.Anonymise(context.Background(), File{Name: name, Data: []byte(data)})
+		out, err := e.Anonymise(context.Background(), File{Name: name, Data: []byte(c.in)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := string(out.Data); strings.Contains(s, "1111") || !strings.HasSuffix(s, "7\n") {
-			t.Errorf("%s: %q", name, s)
+		s := string(out.Data)
+		if !strings.HasSuffix(s, c.keep) {
+			t.Errorf("%s: %q, want it to end %q", name, s, c.keep)
+		}
+		if name != "ledger.csv" && strings.Contains(strings.TrimSuffix(s, c.keep), "4111") {
+			t.Errorf("%s: the card is still there: %q", name, s)
 		}
 	}
-	f := newFound(defaultProfile(t))
-	cardCells([]string{"12", "4111", "1111", "1111", "1111", "x"}, f)
-	cardCells([]string{"1234", "5678", "9012"}, f)
-	if len(f.entities) != 2 || f.entities["4111"] != EntityCreditCard || f.entities["1111"] != EntityCreditCard {
-		t.Errorf("entities = %v", f.entities)
+	cells := func(vs ...string) []tableCell {
+		out := make([]tableCell, len(vs))
+		for i, v := range vs {
+			out[i] = tableCell{col: i + 1, value: v}
+		}
+		return out
+	}
+	got := cardRuns([][]tableCell{
+		cells("Card"),
+		cells("12", "4111", "1111", "1111", "1111", "x"),
+		cells("1234", "5678", "9012"),
+		{{col: 1, value: "4111"}, {col: 2, value: "1111"}, {col: 4, value: "1111"}, {col: 5, value: "1111"}}, // not adjacent
+	})
+	if len(got) != 1 || got[0] != (cardRun{row: 1, first: 1, n: 4, card: "4111 1111 1111 1111"}) {
+		t.Errorf("runs = %+v", got)
+	}
+	if v := cellFakes(got[0], "4000 1234 5678 9010"); !reflect.DeepEqual(v, []string{"4000", "1234", "5678", "9010"}) {
+		t.Errorf("cellFakes = %v", v)
+	}
+	if v := cellFakes(got[0], "4000 1234"); v != nil {
+		t.Errorf("cellFakes of a short fake = %v", v)
 	}
 }
 

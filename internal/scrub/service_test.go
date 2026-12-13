@@ -542,8 +542,9 @@ func TestCheckerListsUnchangedValues(t *testing.T) {
 	}
 }
 
-// inWordDetector finds "Tallow" even inside a word, where no name is
-// replaced, so the value is found and left as it was.
+// inWordDetector finds the first "Tallow", which a file also holds beside
+// a hyphen, where no name is replaced: the value is replaced in one place
+// and left as it was in the other.
 type inWordDetector struct{}
 
 func (inWordDetector) Detect(_ context.Context, text string, _ []string, _ float64) ([]anonymise.Span, error) {
@@ -558,11 +559,11 @@ func TestUnreplacedIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := local.Anonymise(ctx, principal.Principal{}, scrub.Request{}, []anonymise.File{{Name: "a.txt", Data: []byte("Sent from Tallowmere.\n")}})
+	res, err := local.Anonymise(ctx, principal.Principal{}, scrub.Request{}, []anonymise.File{{Name: "a.txt", Data: []byte("Ask Tallow about Tallow-2024.pdf.\n")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := res.Files[0]; f.Error != "" || f.Unreplaced != 1 || f.Replacements != 0 {
+	if f := res.Files[0]; f.Error != "" || f.Unreplaced != 1 || f.Replacements != 1 {
 		t.Errorf("result = %+v", f)
 	}
 }

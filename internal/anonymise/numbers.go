@@ -111,27 +111,91 @@ func cardAt(run string, starts, ends []int, g int) int {
 	return 0
 }
 
-// cardCells adds the cells of a table row that hold one card between them,
-// a group per cell ("4111", "1111", "1111", "1111"): three to five cells
-// next to each other, each of digits only, that make a card joined. Each
-// cell is replaced on its own, so each is added on its own.
-func cardCells(row []string, f *found) {
-	for g := 0; g < len(row); g++ {
-		for _, k := range []int{5, 4, 3} {
-			if g+k > len(row) {
-				continue
+// tableCell is one cell of a table row: its column number and its value.
+type tableCell struct {
+	col   int
+	value string
+}
+
+// cardRun is a card written a group per cell: cells first to first+n-1 of
+// row row.
+type cardRun struct {
+	row, first, n int
+	// card is the cells' values joined with spaces, as it was added.
+	card string
+}
+
+// cardLabelRe is a word that names a payment card, in a table's label.
+var cardLabelRe = regexp.MustCompile(`(?i)\b(?:card\w*|visa|master\s?card|amex|american express)\b`)
+
+// cardRuns returns the cards written a group per cell in a table's rows
+// ("4111", "1111", "1111", "1111"): three to five cells in adjacent
+// columns, each of one to six digits, that make a card joined, in a table
+// that names a card: in a cell before them in the same row, in the row
+// above or in the table's first row. Ordinary figures (a year beside four
+// amounts) join into a valid card number about one row in ten, so without
+// the label most tables of numbers would have some rewritten.
+func cardRuns(rows [][]tableCell) []cardRun {
+	labelled := func(cells []tableCell) bool {
+		for _, c := range cells {
+			if cardLabelRe.MatchString(c.value) {
+				return true
 			}
-			cells := row[g : g+k]
-			if !allDigitCells(cells) || !validCard(strings.Join(cells, " ")) {
-				continue
+		}
+		return false
+	}
+	head := len(rows) > 0 && labelled(rows[0])
+	var out []cardRun
+	for r, row := range rows {
+		above := r > 0 && labelled(rows[r-1])
+		for g := 0; g < len(row); g++ {
+			for _, k := range []int{5, 4, 3} {
+				if g+k > len(row) {
+					continue
+				}
+				cells := make([]string, k)
+				adjacent := true
+				for i := range k {
+					cells[i] = strings.TrimSpace(row[g+i].value)
+					if i > 0 && row[g+i].col != row[g+i-1].col+1 {
+						adjacent = false
+					}
+				}
+				card := strings.Join(cells, " ")
+				if !adjacent || !allDigitCells(cells) || !validCard(card) || !head && !above && !labelled(row[:g]) {
+					continue
+				}
+				out = append(out, cardRun{row: r, first: g, n: k, card: card})
+				g += k - 1
+				break
 			}
-			for _, c := range cells {
-				f.add(c, EntityCreditCard)
-			}
-			g += k - 1
-			break
 		}
 	}
+	return out
+}
+
+// cellFakes cuts a card's fake into the lengths of the cells it was
+// written in, or returns nil when the digits do not fit.
+func cellFakes(run cardRun, fake string) []string {
+	var digits []byte
+	for i := 0; i < len(fake); i++ {
+		if fake[i] >= '0' && fake[i] <= '9' {
+			digits = append(digits, fake[i])
+		}
+	}
+	groups := strings.Fields(run.card)
+	out := make([]string, 0, len(groups))
+	for _, g := range groups {
+		if len(digits) < len(g) {
+			return nil
+		}
+		out = append(out, string(digits[:len(g)]))
+		digits = digits[len(g):]
+	}
+	if len(digits) != 0 {
+		return nil
+	}
+	return out
 }
 
 // allDigitCells reports whether every cell is one to six digits, the size
