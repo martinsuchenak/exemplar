@@ -1,0 +1,477 @@
+package anonymise
+
+import (
+	"bufio"
+	"embed"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
+)
+
+// The native detector's name finder. Presidio finds names with a language
+// model of about a gigabyte; this finds most of the same names in business
+// mail with word lists and the places names stand:
+//
+//   - after a title: "Mr Lane", "Dr. Priya Shah";
+//   - after a greeting that opens a line, the name then ending the line or
+//     followed by a comma or "!": "Hi Sarah,", "Dear Ms Lane";
+//   - on the line after a sign-off, when that line is only a name with a
+//     word from the lists in it: "Kind regards,\nSarah Lane";
+//   - in reply and forward headers quoted in a body: "Sarah Lane <…>
+//     wrote:", "From: Sarah Lane <…>", "To: A <…>; B <…>";
+//   - a known given name and the capitalised words after it, words past the
+//     second being list words too ("Mary Anne Fitzgerald", "Sarah J. Lane");
+//   - a capitalised word before a known surname that is not also an
+//     ordinary word, not at the start of a sentence ("ask Ottoline Shah");
+//   - a known given name on its own, unless it is also a common word
+//     ("Will", "Grace", "May") or a place ("Victoria");
+//   - a word of a name found above, capitalised again elsewhere, when it is
+//     a list word, or came from a cue or a name a known given name starts
+//     (never "The" or "Total").
+//
+// The lists live in names/*.txt and are matched case and accents aside
+// ("José" is "Jose"), each part of a hyphenated name on its own. A name word
+// followed by a place or organisation word ("Thomas Street", "Victoria
+// Police") is not a person, and words like "team", "Sir" or "The" are never
+// a name.
+
+//go:embed names/*.txt
+var nameFiles embed.FS
+
+// nameLists holds the word lists, folded (see fold).
+type nameLists struct {
+	given, surname, common, never, org map[string]bool
+}
+
+var lists = sync.OnceValue(func() *nameLists {
+	return &nameLists{
+		given:   readList("names/given.txt"),
+		surname: readList("names/surnames.txt"),
+		common:  readList("names/common.txt"),
+		never:   readList("names/nonnames.txt"),
+		org:     readList("names/orgwords.txt"),
+	}
+})
+
+// readList reads one embedded list: a word per line, # for comments.
+func readList(name string) map[string]bool {
+	f, err := nameFiles.Open(name)
+	if err != nil {
+		panic(err) // embedded: present at build time
+	}
+	defer func() { _ = f.Close() }()
+	out := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if w := strings.TrimSpace(sc.Text()); w != "" && !strings.HasPrefix(w, "#") {
+			out[fold(w)] = true
+		}
+	}
+	return out
+}
+
+// fold lower-cases a word and drops its accents, so lists match "José" and
+// "JOSÉ" as "jose".
+func fold(w string) string {
+	ascii := true
+	for i := 0; i < len(w) && ascii; i++ {
+		ascii = w[i] < utf8.RuneSelf
+	}
+	if ascii {
+		return strings.ToLower(w)
+	}
+	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	s, _, err := transform.String(t, w)
+	if err != nil {
+		s = w
+	}
+	return strings.ToLower(s)
+}
+
+// inList reports whether a folded word, or one part of it when hyphenated
+// ("shah-patel"), is in the list.
+func inList(list map[string]bool, key string) bool {
+	if list[key] {
+		return true
+	}
+	if !strings.Contains(key, "-") {
+		return false
+	}
+	for p := range strings.SplitSeq(key, "-") {
+		if list[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// nameWord is one word of a text: letters and marks, with apostrophes and
+// hyphens inside it (O'Brien, Walker-Ross), as byte offsets.
+type nameWord struct {
+	start, end int
+	text       string
+	key        string // folded, for the lists
+	// capital: the word starts with a capital and is not all capitals (the
+	// engine reads runs in capitals again title-cased), or it is a single
+	// capital, an initial.
+	capital bool
+	// sentenceStart: nothing but space, a bullet or quote stands between it
+	// and the start of the text, a line, or the end of a sentence.
+	sentenceStart bool
+	// embedded: it is part of an address, path or identifier (a dot, @,
+	// slash, underscore or digit touches it).
+	embedded bool
+}
+
+func (w nameWord) initial() bool { return utf8.RuneCountInString(w.text) == 1 }
+
+// nameWords splits text into words.
+func nameWords(text string) []nameWord {
+	var out []nameWord
+	isInner := func(r rune) bool { return r == '\'' || r == '’' || r == '-' }
+	isLetter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
+	for i := 0; i < len(text); {
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if !isLetter(r) {
+			i += size
+			continue
+		}
+		start := i
+		for i < len(text) {
+			r, size := utf8.DecodeRuneInString(text[i:])
+			if isLetter(r) {
+				i += size
+				continue
+			}
+			// An apostrophe or hyphen counts only with a letter after it.
+			if next, _ := utf8.DecodeRuneInString(text[i+size:]); isInner(r) && i+size < len(text) && isLetter(next) {
+				i += size
+				continue
+			}
+			break
+		}
+		w := nameWord{start: start, end: i, text: text[start:i]}
+		w.key = fold(w.text)
+		first, _ := utf8.DecodeRuneInString(w.text)
+		w.capital = unicode.IsUpper(first) && (strings.ToUpper(w.text) != w.text || w.initial())
+		w.sentenceStart = sentenceStart(text, start)
+		w.embedded = embeddedWord(text, start, i)
+		out = append(out, w)
+	}
+	return out
+}
+
+// sentenceStart reports whether the word at start opens a sentence or line.
+func sentenceStart(text string, start int) bool {
+	for i := start; i > 0; {
+		r, size := utf8.DecodeLastRuneInString(text[:i])
+		switch {
+		case r == '\n' || r == '.' || r == '!' || r == '?' || r == ':' || r == '|':
+			return true
+		case unicode.IsSpace(r) || strings.ContainsRune(`"'“‘(-*•>`, r):
+			i -= size
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// embeddedWord reports whether text[start:end] is part of an address, path
+// or identifier rather than a word of prose.
+func embeddedWord(text string, start, end int) bool {
+	touches := func(r rune) bool {
+		return r == '@' || r == '/' || r == '\\' || r == '_' || r == '=' || r == '#' || r == '%' || r == '+' || unicode.IsDigit(r)
+	}
+	if start > 0 {
+		r, _ := utf8.DecodeLastRuneInString(text[:start])
+		if touches(r) || r == '.' {
+			return true
+		}
+	}
+	if end < len(text) {
+		r, size := utf8.DecodeRuneInString(text[end:])
+		if touches(r) {
+			return true
+		}
+		// A dot ends a sentence unless a letter or digit follows it.
+		if r == '.' && end+size < len(text) {
+			next, _ := utf8.DecodeRuneInString(text[end+size:])
+			if unicode.IsLetter(next) || unicode.IsDigit(next) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// joined reports whether exactly one space stands between two words, so
+// they can be one name; after an initial its dot may stand there too
+// ("J. Lane"). Two spaces or a tab are a table's columns.
+func joined(text string, a, b nameWord) bool {
+	gap := text[a.end:b.start]
+	return gap == " " || a.initial() && gap == ". "
+}
+
+// titles stand before a name: "Mr Lane", "Dr. Shah".
+var titles = map[string]bool{
+	"mr": true, "mrs": true, "ms": true, "miss": true, "mx": true, "dr": true, "prof": true,
+	"professor": true, "sir": true, "dame": true, "lady": true, "lord": true,
+}
+
+// greetings open a line before a name: "Hi Sarah,", "Thanks Tom!".
+var greetings = map[string]bool{
+	"hi": true, "hello": true, "hey": true, "dear": true, "thanks": true, "thx": true,
+	"cheers": true, "g'day": true,
+}
+
+// signOff is a line that ends a letter, with the writer's name on the next.
+var signOff = regexp.MustCompile(`(?im)^[ \t>]*(?:(?:kind|best|warm|warmest|many|with)[ \t]+(?:regards|wishes|thanks)|regards|rgds|cheers|thanks|thank[ \t]+you|many[ \t]+thanks|sincerely|yours[ \t]+(?:sincerely|faithfully|truly)|best|ta|thx)[ \t]*[,.!]?[ \t]*\r?$`)
+
+// replyHeader is "Sarah Lane <sarah@…> wrote:", its group the name.
+var replyHeader = regexp.MustCompile(`(?m)(?:^|,[ \t])[ \t>]*(?:On[ \t][^\n]{0,80}?,[ \t]*)?"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<[^>\n]*>|\[[^\]\n]*\]|\([^)\n]*\))?[ \t]*wrote:`)
+
+// addressHeader is a From, To, Cc or Sent by line quoted in a body; its
+// group is the rest of the line, one or more "Name <address>" separated by
+// semicolons.
+var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|sent by)[ \t]*:[ \t]*([^\n]*)`)
+
+// headerName is the display name of one address in such a line.
+var headerName = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<|\[mailto:|\(|$)`)
+
+// nameFinder holds one text's words and what has been found in it.
+type nameFinder struct {
+	l     *nameLists
+	text  string
+	ws    []nameWord
+	spans []Span
+	// trusted marks the spans from a cue (a title, greeting, sign-off or
+	// header) or anchored by a known given name; every word of those is
+	// learned, only the list words of the rest.
+	trusted []bool
+}
+
+func (f *nameFinder) add(start, end int, trusted bool) {
+	if start < end {
+		f.spans = append(f.spans, Span{Start: start, End: end, Entity: EntityPerson})
+		f.trusted = append(f.trusted, trusted)
+	}
+}
+
+// listed reports whether a word is a given name or surname.
+func (f *nameFinder) listed(w nameWord) bool {
+	return inList(f.l.given, w.key) || inList(f.l.surname, w.key)
+}
+
+// notName reports whether a word can never be part of a person's name.
+func (f *nameFinder) notName(w nameWord) bool {
+	return !w.capital || w.embedded || f.l.never[w.key] || titles[w.key]
+}
+
+// run returns how many words from ws[i] on can be one name, at most four:
+// capitalised, one space apart, none that is never a name; words past the
+// second must be list words or initials, and the word after an initial
+// too. An organisation or place word anywhere makes it no name at all
+// (0): "Thomas Street".
+func (f *nameFinder) run(i int) int {
+	n := 0
+	for j := i; j < len(f.ws) && n < 4; j++ {
+		w := f.ws[j]
+		if f.notName(w) || j > i && !joined(f.text, f.ws[j-1], w) {
+			break
+		}
+		if inList(f.l.org, w.key) {
+			return 0
+		}
+		if j >= i+2 && !f.listed(w) && !w.initial() && !f.ws[j-1].initial() {
+			break
+		}
+		n++
+	}
+	// A name does not end on an initial ("Sarah J" before a full stop).
+	for n > 1 && f.ws[i+n-1].initial() {
+		n--
+	}
+	return n
+}
+
+// endsGreeting reports whether a name ending at end closes its greeting:
+// the line ends, or a comma, "!", "." or ":" follows.
+func (f *nameFinder) endsGreeting(end int) bool {
+	rest := strings.TrimLeft(f.text[end:], " \t")
+	return rest == "" || strings.ContainsRune(",!.:\r\n", rune(rest[0]))
+}
+
+// nameSpans returns the people's names the native detector finds in text.
+func nameSpans(text string) []Span {
+	f := &nameFinder{l: lists(), text: text, ws: nameWords(text)}
+	f.words()
+	f.signOffs()
+	f.headers()
+	return f.learned()
+}
+
+// words applies the word rules: titles, greetings and the lists.
+func (f *nameFinder) words() {
+	l, ws := f.l, f.ws
+	for i := 0; i < len(ws); i++ {
+		w := ws[i]
+		switch {
+		// A title and the capitalised words after it, skipping its dot.
+		case titles[w.key] && w.capital && !w.embedded && i+1 < len(ws):
+			if gap := f.text[w.end:ws[i+1].start]; gap == " " || gap == ". " {
+				if n := f.run(i + 1); n > 0 {
+					f.add(ws[i+1].start, ws[i+n].end, true)
+					i += n
+				}
+			}
+		// A greeting that opens a line, then one or two name words that
+		// close it.
+		case greetings[w.key] && w.sentenceStart && i+1 < len(ws) && joined(f.text, w, ws[i+1]):
+			j := i + 1
+			if titles[ws[j].key] {
+				continue // "Dear Ms Lane": the title rule takes it
+			}
+			for n := min(f.run(j), 2); n > 0; n-- {
+				if f.endsGreeting(ws[j+n-1].end) {
+					f.add(ws[j].start, ws[j+n-1].end, true)
+					i = j + n - 1
+					break
+				}
+			}
+		case f.notName(w):
+		// A known given name (or a common word that is also one) and the
+		// capitalised words after it.
+		case inList(l.given, w.key) || l.common[w.key]:
+			n := f.run(i)
+			switch {
+			case n >= 2 && (!l.common[w.key] || f.listed(ws[i+1]) && !l.common[ws[i+1].key]):
+				f.add(w.start, ws[i+n-1].end, !l.common[w.key])
+				i += n - 1
+			case n == 1 && inList(l.given, w.key) && !l.common[w.key]:
+				f.add(w.start, w.end, true)
+			}
+		// A capitalised word before a known surname that is not also an
+		// ordinary word ("Unit Price"), not opening a sentence ("Contact
+		// Shah").
+		case i+1 < len(ws) && inList(l.surname, ws[i+1].key) && !l.common[ws[i+1].key] && !w.sentenceStart && !l.common[w.key]:
+			if n := f.run(i); n >= 2 {
+				f.add(w.start, ws[i+n-1].end, false)
+				i += n - 1
+			}
+		}
+	}
+}
+
+// signOffs takes the line after a sign-off when it is only one to four
+// name words, one of them a list word: "Kind regards,\nPetra Vancliff".
+// "Thanks,\nFinance" is not taken.
+func (f *nameFinder) signOffs() {
+	for _, m := range signOff.FindAllStringIndex(f.text, -1) {
+		rest := strings.TrimLeft(f.text[m[1]:], "\r\n")
+		start := len(f.text) - len(rest)
+		line, _, _ := strings.Cut(rest, "\n")
+		trimmed := strings.TrimSpace(strings.TrimLeft(strings.TrimRight(line, "\r"), "> \t"))
+		if trimmed == "" {
+			continue
+		}
+		off := start + strings.Index(line, trimmed)
+		lw := nameWords(trimmed)
+		if len(lw) == 0 || len(lw) > 4 || lw[0].start != 0 || lw[len(lw)-1].end != len(trimmed) {
+			continue
+		}
+		ok, listed := true, false
+		for k, x := range lw {
+			if f.notName(x) || inList(f.l.org, x.key) || k > 0 && !joined(trimmed, lw[k-1], x) {
+				ok = false
+				break
+			}
+			listed = listed || f.listed(x)
+		}
+		if ok && listed {
+			f.add(off, off+len(trimmed), true)
+		}
+	}
+}
+
+// headers takes the names in reply and forward headers quoted in a body.
+func (f *nameFinder) headers() {
+	for _, m := range replyHeader.FindAllStringSubmatchIndex(f.text, -1) {
+		f.headerName(m[2], m[3])
+	}
+	for _, m := range addressHeader.FindAllStringSubmatchIndex(f.text, -1) {
+		value := f.text[m[2]:m[3]]
+		off := m[2]
+		for part := range strings.SplitSeq(value, ";") {
+			if n := headerName.FindStringSubmatchIndex(part); n != nil {
+				f.headerName(off+n[2], off+n[3])
+			}
+			off += len(part) + 1
+		}
+	}
+}
+
+// headerName adds text[start:end], a display name from a header, when its
+// words can be a name.
+func (f *nameFinder) headerName(start, end int) {
+	name := strings.TrimRight(f.text[start:end], ". \t")
+	nw := nameWords(name)
+	if len(nw) == 0 || len(nw) > 4 {
+		return
+	}
+	for _, w := range nw {
+		if !w.capital || f.l.never[w.key] || inList(f.l.org, w.key) {
+			return
+		}
+	}
+	f.add(start, start+len(name), true)
+}
+
+// learned adds every capitalised occurrence of a word of a name already
+// found ("Okonkwo" after "Sarah Okonkwo"). A word is learned only when it is
+// a list word or came from a cue or a name a known given name starts, so a
+// phrase the surname rule took wrongly cannot spread;
+// one that is also a common word ("Lane") counts only where it does not
+// open a sentence. The words are swept in order against the sorted spans,
+// so a long text costs one pass.
+func (f *nameFinder) learned() []Span {
+	l := f.l
+	known := map[string]bool{}
+	for k, s := range f.spans {
+		for _, w := range nameWords(f.text[s.Start:s.End]) {
+			if w.initial() || l.never[w.key] || titles[w.key] || inList(l.org, w.key) {
+				continue
+			}
+			if f.trusted[k] || f.listed(w) {
+				known[w.key] = true
+			}
+		}
+	}
+	if len(known) == 0 {
+		return f.spans
+	}
+	sorted := append([]Span(nil), f.spans...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Start < sorted[j].Start })
+	spans := f.spans
+	k, reach := 0, 0 // reach: the furthest end of the spans started so far
+	for _, w := range f.ws {
+		for k < len(sorted) && sorted[k].Start <= w.start {
+			reach = max(reach, sorted[k].End)
+			k++
+		}
+		if w.end <= reach {
+			continue // inside a name already found
+		}
+		if w.capital && !w.embedded && known[w.key] && (!l.common[w.key] || !w.sentenceStart) {
+			spans = append(spans, Span{Start: w.start, End: w.end, Entity: EntityPerson})
+		}
+	}
+	return spans
+}

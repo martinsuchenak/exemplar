@@ -18,6 +18,14 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   with only an anonymisation key now ingests, and `anonymise --local`
   needs no flags. A detector setting that does not fit (`presidio` without
   a URL, `native` with one, an unknown name) stops the server at start.
+- The native detector reads people's names from the text itself: after a
+  title or a greeting, on the line after a sign-off, in quoted reply and
+  forward headers, and from embedded lists of given names and surnames,
+  with every word of a name it found then found again elsewhere. Common
+  words and places that are also names (`Will`, `Grace`, `Victoria`) need a
+  cue, and street and organisation words (`Thomas Street`, `Victoria
+  Police`) stop a name. It needs a few MiB of memory where Presidio needs
+  gigabytes.
 - Payment card numbers (Luhn check), IBANs (mod-97 check) and IPv4 and
   IPv6 addresses are found by exemplar's own patterns, whatever the
   detector. Only Presidio found them before.

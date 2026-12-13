@@ -75,7 +75,7 @@ rather than converting them yourself, since converting means reading them.
 | Situation | Flags | Notes |
 |-----------|-------|-------|
 | A server is running (default) | none | Any API key that can read. Fakes come from a key made for the run, so they differ from run to run |
-| No server | `--local` | Runs in the CLI with the built-in detector; needs no API key. Finds addresses, phones, URLs, card numbers and names from headers or name columns, but **misses names in prose**: tell the user, and check the output with extra care |
+| No server | `--local` | Runs in the CLI with the built-in detector; needs no API key. Finds addresses, phones, URLs, card numbers, names from headers or name columns, and names in prose it has a cue or a word list for; it **misses unusual names with no cue**: tell the user, and check the output with extra care |
 | No server, Presidio available | `--local --detector presidio --presidio-url http://localhost:3000` | Runs in the CLI; needs no API key; finds names in prose too |
 | The same fakes every run | `--local --anon-key-file KEY` (or `EXEMPLAR_ANON_KEY`) | The key file is the user's; don't read it |
 | Fakes matching the server's fixture library | `--link-registry` | Admin key only; saves new people in the registry, so only when the user asks |
@@ -117,8 +117,8 @@ exemplar anonymise in/ --out-dir anon --quiet --check-json - \
   than running several in parallel.
 - `the anonymiser's detector is unavailable; try again later` means the
   server's Presidio is down. Retry later or tell the user; do not switch to
-  `--local` without asking, since its built-in detector misses names in
-  prose.
+  `--local` without asking, since its built-in detector can miss unusual
+  names in prose.
 
 ## What not to do
 

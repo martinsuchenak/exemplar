@@ -16,12 +16,17 @@ const (
 // Native is the built-in detector, which needs no service. The Go patterns
 // (run on every text whatever the detector) find addresses, numbers and the
 // rest; Native finds the people's names: those the engine already knows
-// (from email headers, and column or key hints), wherever they appear.
+// (from email headers, and column or key hints), wherever they appear, and
+// those its name finder reads from the text itself (see names.go).
 type Native struct{}
 
-// Detect implements Detector.
+// Detect implements Detector. The threshold, a Presidio score, is not used.
 func (Native) Detect(ctx context.Context, text string, names []string, threshold float64) ([]Span, error) {
-	return PatternsOnly{}.Detect(ctx, text, names, threshold)
+	spans, err := PatternsOnly{}.Detect(ctx, text, names, threshold)
+	if err != nil {
+		return nil, err
+	}
+	return append(spans, nameSpans(text)...), nil
 }
 
 // NewDetector returns the detector anonymiser.detector names. An empty kind

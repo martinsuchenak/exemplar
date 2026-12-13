@@ -623,9 +623,43 @@ setting.
 
 **Native.** It finds the names the batch already knows (from email headers,
 and values under name-like CSV columns or JSON keys) anywhere as whole words,
-in any case and any script (`José`, `Zoë`), the longest first. It misses
-names in prose that nothing else names: review catches those, or use
-Presidio where prose matters most.
+in any case and any script (`José`, `Zoë`), the longest first. It also reads
+names from the text itself, with word lists embedded in the binary
+(`internal/anonymise/names/`) and the places names stand in business mail:
+
+| Where | Example | Taken |
+|-------|---------|-------|
+| After a title (`Mr`, `Mrs`, `Ms`, `Dr`, `Prof`, `Sir`…) | `Please call Mr Lane` | `Lane` |
+| After a greeting that opens a line, the name then ending the line or followed by `,` `!` `.` `:` | `Hi Sarah,` · `Dear Ms Vancliff` | `Sarah` · `Vancliff` |
+| On the line after a sign-off, when that line is only one to four capitalised words, one of them a known given name or surname | `Kind regards,`⏎`Petra Vancliff` | `Petra Vancliff` |
+| Reply and forward headers quoted in a body, every address of a `To:` or `Cc:` line | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` | the name |
+| A known given name and the capitalised words after it, one space apart (up to four; past the second only list words and initials) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
+| A capitalised word before a known surname that is not also an ordinary word, not at the start of a sentence | `ask Ottoline Shah` | the name |
+| A known given name alone | `Priya will send it` | `Priya` |
+| A word of a name found above, wherever it is capitalised again, when it is a list word or came from a cue or a given name's run | `Okonkwo said` | `Okonkwo` |
+
+The lists are matched case and accents aside (`José` is `Jose`), and each
+part of a hyphenated name on its own (`Shah-Patel`).
+
+It leaves alone given names that are also ordinary words or places (`Will`,
+`May`, `Grace`, `Victoria`) unless a cue or a known surname goes with them
+(`Hi Will,`, `Will Turner`); a name word followed by a street or
+organisation word (`Thomas Street`, `Victoria Police`, `Grace Hospital`);
+surnames that are also ordinary words before them (`Unit Price`, `Paris
+Hall`); words in table columns, two spaces or a tab apart;
+words that are never a name (`Hi team`, `Dear Sir`, `Dear Client`,
+`Thanks Again`, `From: The Board`);
+lower-case words; words in capitals (the engine reads those again
+title-cased, as for Presidio); and words inside addresses, paths and
+identifiers (`sarah.lane@…`, `/home/Sarah`). A profile's `stop_words` are
+never replaced, as with Presidio.
+
+What it misses: a name that is in no list, has no cue and no surname it
+knows (`Ottoline` alone in a sentence), and names from languages its lists
+barely cover. Review catches those; `--check` lists capitalised words that
+came through. Where prose holds many unusual names, Presidio may find more,
+and the [detector comparison](#comparing-detectors) measures it on your own
+data. The lists are plain text, one word per line: add to them and rebuild.
 
 ## Presidio
 

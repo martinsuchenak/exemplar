@@ -37,10 +37,18 @@ func TestNewDetector(t *testing.T) {
 }
 
 func TestNativeFindsKnownNames(t *testing.T) {
-	text := "Thanks Ottoline, and ottoline's team."
+	// "Ottoline" is in no list: only the known names find it, in any case.
+	text := "Please ask Ottoline, and ottoline's team."
 	spans, err := Native{}.Detect(ctx, text, []string{"Ottoline"}, 0.5)
-	if err != nil || len(spans) != 2 || text[spans[0].Start:spans[0].End] != "Ottoline" || spans[1].Entity != EntityPerson {
-		t.Errorf("spans = %+v, %v", spans, err)
+	got := map[string]bool{}
+	for _, s := range spans {
+		got[text[s.Start:s.End]] = s.Entity == EntityPerson
+	}
+	if err != nil || !reflect.DeepEqual(got, map[string]bool{"Ottoline": true, "ottoline": true}) {
+		t.Errorf("spans = %v, %v", got, err)
+	}
+	if spans, _ := (Native{}).Detect(ctx, text, nil, 0.5); len(spans) != 0 {
+		t.Errorf("without known names = %v", spans)
 	}
 }
 
