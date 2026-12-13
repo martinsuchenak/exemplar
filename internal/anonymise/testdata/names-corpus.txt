@@ -1,0 +1,60 @@
+# A fixed, hand-labelled corpus for the native name finder: one text per
+# block, blocks separated by a line holding only ---. Every person's name is
+# marked [[like this]]; everything else must not be taken for one. All names
+# are invented. TestNameCorpus reports precision and recall and fails below
+# the floors it sets; add hard cases here when one is found.
+Hi [[Sarah]],
+
+Thanks for sending the invoice through. [[Priya Okonkwo]] will review it on Monday and get back to you.
+
+Kind regards,
+[[Daniel Whitcombe]]
+Accounts Payable
+---
+Dear Mr [[Lane]],
+
+Further to our conversation, please find attached the revised quote for 14 Thomas Street.
+The Grace Hospital project starts in May.
+
+Yours sincerely,
+[[Fiona MacAllister]]
+---
+On Tue, 4 Mar 2025 at 09:12, [[Rui Tallow]] <rui.tallow@example.com> wrote:
+> Can you ask [[Ottoline]] whether the meter was read?
+> [[Tallow]] here again: the van is booked.
+---
+-----Original Message-----
+From: [[Petra Vancliff]] [mailto:petra@example.com]
+Sent: Monday, 3 February 2025 10:02 AM
+To: [[Hamish Duggan]] <hamish@example.com>
+Subject: Site access
+
+[[Hamish]], the gate code is unchanged.
+---
+Hello team,
+
+Will you all please complete the safety induction by Friday? Victoria Police have asked for the list.
+Grace period for the forms ends in June.
+
+Thanks,
+The Operations Team
+---
+Meeting notes: [[Aroha Walker-Ross]] and [[Sean O'Brien]] agreed the scope. Dr [[Mehta]] will sign off.
+Action: [[Wei Zhang]] to send the drawings to [[Giulia Romano]].
+---
+Hi [[Will]],
+
+Could you check with [[Jessica]] about the Brisbane order? Jackson Holdings have paid.
+
+Cheers
+[[Tom]]
+---
+The tenant, [[Kylie Henderson]], reported a leak. [[Henderson]] said the plumber, [[Marco Rossi]], is booked for Tuesday.
+Contact Shah Plumbing on the usual number.
+---
+Dear Sir or Madam,
+
+We refer to your enquiry of 2 June. Please quote reference 4471 in all correspondence.
+
+Regards
+Customer Service

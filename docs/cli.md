@@ -408,6 +408,22 @@ and registry (admin key). A file that fails is reported and the rest go
 ahead; the command then exits non-zero. See
 [anonymisation.md](anonymisation.md#anonymise-without-ingesting).
 
+### `compare-detectors`
+
+```bash
+exemplar compare-detectors <file-or-directory>... --presidio-url URL [--profile P] [--anon-profiles-dir D] [--json] [--show]
+```
+
+Host command: no key, no server. Runs each file's text through the
+anonymiser's detection twice, with Presidio and with the native detector,
+and prints per entity type how many values both found and how many only one
+did, counted once per file, with the native detector's recall against
+Presidio. Nothing is stored or replaced, and only Presidio sees the text.
+`--json` prints the same as JSON. `--show` also prints the values only one
+found, with their file, to stderr: they are original data. A file the
+anonymiser cannot read is reported and skipped. See
+[anonymisation.md](anonymisation.md#comparing-detectors).
+
 ### `approve`, `reject`
 
 ```bash

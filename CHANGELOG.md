@@ -26,6 +26,10 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   cue, and street and organisation words (`Thomas Street`, `Victoria
   Police`) stop a name. It needs a few MiB of memory where Presidio needs
   gigabytes.
+- `exemplar compare-detectors <files>… --presidio-url URL` measures the
+  native detector against Presidio on your own files, on your machine:
+  values each found, per entity type, and native's recall. `--show` lists
+  the values only one found (original data, to stderr).
 - Payment card numbers (Luhn check), IBANs (mod-97 check) and IPv4 and
   IPv6 addresses are found by exemplar's own patterns, whatever the
   detector. Only Presidio found them before.

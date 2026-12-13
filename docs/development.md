@@ -228,6 +228,13 @@ spctl --assess --type open --context context:primary-signature --verbose=2 exemp
   commit says why. Each document format has a sample in `document_test.go`
   holding the same secrets in every place that format can hide them; a new
   format adds one, plus the structure it must keep and its parse errors.
+  The native name finder has table tests in `names_test.go` (each cue, and
+  the false positives review found) and a labelled corpus,
+  `testdata/names-corpus.txt`, whose precision and recall
+  `TestNameCorpus` holds above floors: add a hard case there when one turns
+  up, and raise the floors as it improves, never lower them.
+  `BenchmarkNameSpans` checks that a large text costs no more per byte than
+  a small one.
   DOCX has a Word-shaped fixture in `docx_test.go` (split runs, tracked
   changes, comments, reviewers, properties, images, an embedded workbook,
   macros); a new part rule adds its secrets there. XLSX has one in

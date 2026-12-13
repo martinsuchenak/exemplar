@@ -661,6 +661,45 @@ came through. Where prose holds many unusual names, Presidio may find more,
 and the [detector comparison](#comparing-detectors) measures it on your own
 data. The lists are plain text, one word per line: add to them and rebuild.
 
+## Comparing detectors
+
+Before turning Presidio off, measure what the native detector finds on your
+own data, on the machine that holds it:
+
+```bash
+exemplar compare-detectors ./sample-mail --presidio-url http://localhost:3000
+```
+
+```
+Compared native with presidio on 40 files (52 texts); values counted once per file.
+
+        ENTITY  BOTH  PRESIDIO ONLY  NATIVE ONLY  RECALL
+EMAIL_ADDRESS    112              0            3    1.00
+       PERSON    208             17           11    0.92
+ PHONE_NUMBER     64              2            0    0.97
+```
+
+Each file's texts, as the engine hands them to a detector (for an email:
+the free-text headers such as `Subject`, the bodies with HTML read as text,
+attached emails and readable attachments; not the address headers, whose
+people the engine takes without a detector), go through the same detection
+the engine runs (patterns, the detector, the capitals pass, the profile's
+stop words and name checks), once per detector, with no names known in
+advance; nothing is replaced or stored. A value counts once per file and
+case aside, as the engine replaces it everywhere in a file in any case; one
+both found counts as `BOTH` even when they typed it differently. A file
+named twice is compared once. When Presidio fails, the command says what it
+returned (the status) but not what it said back, which can quote your text,
+unless `--show` is given. `RECALL` is the share of Presidio's values native found too.
+A value only one found is either one the other missed or a word it took for
+a name: `--show` prints them, with their file, to stderr, so read them on
+that machine and do not keep the output. `--json` gives the counts for a
+script.
+
+The repository also measures the name finder on a fixed, hand-labelled
+corpus (`internal/anonymise/testdata/names-corpus.txt`): `TestNameCorpus`
+fails when precision falls below 0.90 or recall below 0.85.
+
 ## Presidio
 
 Presidio Analyzer finds names with named-entity recognition. To use it, set

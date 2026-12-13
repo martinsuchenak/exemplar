@@ -475,20 +475,31 @@ func (e *Engine) detect(ctx context.Context, text string, f *found) error {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
-	spans := patternSpans(text)
 	names := make([]string, 0, len(e.names))
 	for n := range e.names {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	more, err := e.detector.Detect(ctx, text, names, e.profile.ScoreThreshold)
+	return detectText(ctx, e.detector, e.profile, names, text, f)
+}
+
+// detectText is the engine's detection, on its own so the detector
+// comparison runs exactly what the engine runs: the patterns, the detector
+// (again on runs in capitals, title-cased), then the checks every PERSON
+// and ORGANIZATION value must pass, into f.
+func detectText(ctx context.Context, d Detector, p *Profile, names []string, text string, f *found) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	spans := patternSpans(text)
+	more, err := d.Detect(ctx, text, names, p.ScoreThreshold)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrDetector, err)
 	}
 	// Names in capitals are read again title-cased (see capsParts); a name
 	// found there is the text's own, capitals and all.
 	if caps, ok := capsParts(text); ok {
-		again, err := e.detector.Detect(ctx, caps.text, names, e.profile.ScoreThreshold)
+		again, err := d.Detect(ctx, caps.text, names, p.ScoreThreshold)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrDetector, err)
 		}

@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/paularlott/logger"
 
@@ -242,4 +243,47 @@ func Checker() *scrub.Checker {
 // Close closes the database.
 func (a *App) Close() error {
 	return a.conn.Close()
+}
+
+// CompareConfig sets up a detector comparison, for the CLI's
+// compare-detectors command: the native detector against Presidio.
+type CompareConfig struct {
+	// PresidioURL is the Presidio Analyzer service, the reference.
+	PresidioURL string
+	// ProfilesDir holds extra anonymisation profiles (*.toml).
+	ProfilesDir string
+	// Profile names the profile to compare with; empty is "default".
+	Profile string
+	// Reference and Candidate replace Presidio and the native detector;
+	// tests use them.
+	Reference, Candidate anonymise.Detector
+}
+
+// CompareDetectors compares what the native detector and Presidio find in
+// files, on this machine, storing nothing. keepValues keeps the values only
+// one of them found, which are original data.
+func CompareDetectors(ctx context.Context, cfg CompareConfig, files []anonymise.File, keepValues bool) (*anonymise.Comparison, error) {
+	profiles, err := anonymise.LoadProfiles(cfg.ProfilesDir)
+	if err != nil {
+		return nil, fmt.Errorf("loading anonymisation profiles: %w", err)
+	}
+	name := cfg.Profile
+	if name == "" {
+		name = "default"
+	}
+	profile := profiles[name]
+	if profile == nil {
+		return nil, fmt.Errorf("unknown profile %q (have: %s)", name, strings.Join(anonymise.ProfileNames(profiles), ", "))
+	}
+	ref, cand := cfg.Reference, cfg.Candidate
+	if ref == nil {
+		if cfg.PresidioURL == "" {
+			return nil, fmt.Errorf("comparing needs Presidio as the reference: give --presidio-url")
+		}
+		ref = anonymise.NewPresidio(cfg.PresidioURL)
+	}
+	if cand == nil {
+		cand = anonymise.Native{}
+	}
+	return anonymise.CompareDetectors(ctx, ref, cand, profile, files, keepValues)
 }

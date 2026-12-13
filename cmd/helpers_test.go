@@ -35,7 +35,7 @@ func runCLIWith(t *testing.T, input string, args ...string) (string, string, err
 		generateCmd(), personsCmd(), pushSMTPCmd(),
 		ingestCmd(), approveCmd(), rejectCmd(), schemasCmd(),
 		exportCmd(), importCmd(), backupCmd(), restoreCmd(), anonymiseCmd(),
-		reviewWalkCmd(),
+		reviewWalkCmd(), compareDetectorsCmd(),
 	}}
 	err := root.Execute(context.Background())
 	return out.String(), errOut.String(), err
