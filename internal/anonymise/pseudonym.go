@@ -315,6 +315,42 @@ func (e *Engine) fakeDigits(kind, value string) string {
 	return b.String()
 }
 
+// fakeIPv6 replaces every hex character of an IPv6 address but its first
+// two, which say what kind of address it is (fe80 link-local, fd unique
+// local, 20 global), keeping the colons and the address's case. Digits
+// alone would leave "fd00::1" and "::dead:beef" as they were. A fake that
+// comes out the same as the address is drawn again.
+func (e *Engine) fakeIPv6(value string) string {
+	// Written in capitals ("2001:DB8::1"), the fake is too.
+	upper := strings.ToUpper(value) != strings.ToLower(value) && strings.ToUpper(value) == value
+	for n := 0; ; n++ {
+		stream := e.key.Hex("ipv6", fmt.Sprintf("%s#%d", strings.ToLower(value), n), 64)
+		var b strings.Builder
+		kept, i := 0, 0
+		for _, r := range value {
+			lower := unicode.ToLower(r)
+			if (lower < '0' || lower > '9') && (lower < 'a' || lower > 'f') {
+				b.WriteRune(r)
+				continue
+			}
+			if kept < 2 {
+				b.WriteRune(r)
+				kept++
+				continue
+			}
+			c := rune(stream[i%len(stream)])
+			i++
+			if upper {
+				c = unicode.ToUpper(c)
+			}
+			b.WriteRune(c)
+		}
+		if out := b.String(); !strings.EqualFold(out, value) || n >= 8 {
+			return out
+		}
+	}
+}
+
 // fake returns the replacement for a detected value of entity.
 func (e *Engine) fake(ctx context.Context, entity, value string) (string, error) {
 	switch {
@@ -332,6 +368,8 @@ func (e *Engine) fake(ctx context.Context, entity, value string) (string, error)
 		return e.fakeCompany(value), nil
 	case entity == EntityStreet:
 		return synth.New(e.key.Seed("street", value)).Address().Street, nil
+	case entity == EntityIP && strings.Contains(value, ":"):
+		return e.fakeIPv6(value), nil
 	case digitEntities[entity]:
 		return e.fakeDigits(entity, value), nil
 	default:

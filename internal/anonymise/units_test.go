@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -133,6 +134,50 @@ func TestPresidioClient(t *testing.T) {
 	closed.Close()
 	if _, err := NewPresidio(closed.URL).Detect(ctx, "text", nil, 0.5); err == nil {
 		t.Error("closed server accepted")
+	}
+	// An answer with no end is cut off at maxPresidioResponse.
+	endless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("["))
+		item := []byte(`{"entity_type":"PERSON","start":0,"end":1,"score":1},`)
+		for written := 0; written <= maxPresidioResponse; written += len(item) {
+			if _, err := w.Write(item); err != nil {
+				return
+			}
+		}
+	}))
+	defer endless.Close()
+	if _, err := NewPresidio(endless.URL).Detect(ctx, "text", nil, 0.5); err == nil || !strings.Contains(err.Error(), "over 16 MiB") {
+		t.Errorf("endless answer: %v", err)
+	}
+}
+
+// A text longer than one chunk is sent in chunks of maxChunk characters,
+// each span's offsets turned into bytes within the whole text.
+func TestPresidioChunks(t *testing.T) {
+	var lens []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req presidioRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		n := len([]rune(req.Text))
+		lens = append(lens, n)
+		// The chunk's last four characters.
+		_ = json.NewEncoder(w).Encode([]presidioResult{{EntityType: "PERSON", Start: n - 4, End: n, Score: 0.9}})
+	}))
+	defer srv.Close()
+	text := strings.Repeat("ë", maxChunk-2) + "Lane" + strings.Repeat("é", 10) + "Zoë!"
+	spans, err := NewPresidio(srv.URL).Detect(ctx, text, nil, 0.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(lens, []int{maxChunk, 16}) {
+		t.Errorf("chunk lengths = %v", lens)
+	}
+	var got []string
+	for _, sp := range spans {
+		got = append(got, text[sp.Start:sp.End])
+	}
+	if !reflect.DeepEqual(got, []string{"ëëLa", "Zoë!"}) {
+		t.Errorf("spans = %q", got)
 	}
 }
 

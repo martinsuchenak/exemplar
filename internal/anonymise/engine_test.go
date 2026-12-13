@@ -496,3 +496,31 @@ func TestSurnameFirstAndInitials(t *testing.T) {
 		}
 	}
 }
+
+// An IPv6 address with few digits is still changed: its hex letters are
+// faked too, all but the first two, and always the same way.
+func TestIPv6AddressesChange(t *testing.T) {
+	e, err := New(testKey(t), defaultProfile(t), Native{}, newMemRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"fd00::1", "fc00::1", "cafe::babe", "fd00:0:0:0:0:0:0:1", "2001:DB8::1"} {
+		a := e.fakeIPv6(v)
+		if strings.EqualFold(a, v) || a[:2] != v[:2] || len(a) != len(v) || strings.Count(a, ":") != strings.Count(v, ":") {
+			t.Errorf("fakeIPv6(%q) = %q", v, a)
+		}
+		if b := e.fakeIPv6(v); b != a {
+			t.Errorf("fakeIPv6(%q) = %q, then %q", v, a, b)
+		}
+	}
+	if got := e.fakeIPv6("2001:DB8::1"); strings.ToUpper(got) != got {
+		t.Errorf("case not kept: %q", got)
+	}
+	out, err := e.Anonymise(context.Background(), File{Name: "a.txt", Data: []byte("host fd00::1 and cafe::babe up\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(out.Data); strings.Contains(s, "fd00::1") || strings.Contains(s, "cafe::babe") {
+		t.Errorf("out = %q", s)
+	}
+}

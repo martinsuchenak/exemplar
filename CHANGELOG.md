@@ -65,8 +65,25 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     initial stays one letter.
   - `docker-compose.yml` overwrote `ANON_DETECTOR` and `PRESIDIO_URL` set
     in `.env` or the shell with empty values, so `ANON_DETECTOR=native`
-    beside a Presidio URL quietly ran Presidio. The `EXEMPLAR_` names still
-    win; without them the application's own names are kept.
+    beside a Presidio URL quietly ran Presidio. `EXEMPLAR_DETECTOR` still
+    wins; without it `ANON_DETECTOR` is kept. The URL is read from
+    `EXEMPLAR_PRESIDIO_URL` only, so a generic `PRESIDIO_URL` another tool
+    exports cannot send text to its host.
+- Problems a second Strix scan found:
+  - Headers quoted in a body with CRLF line endings, as mail bodies have,
+    kept a name with no address after it (`From: Ottoline Vancliff`).
+    `Bcc:`, `Reply-To:`, `Sender:` and `Resent-From:` lines are now read
+    too.
+  - A surname-first header with no address took any two capitalised words
+    around a comma (`From: Sydney, Australia`). Without an address, one word
+    must now be a known given name or surname and none a common word.
+  - IPv6 addresses with few digits (`fd00::1`, `cafe::babe`) were found but
+    came out unchanged. Their hex letters are now faked too, all but the
+    first two.
+  - The Presidio client read an answer of any size, and built an offset
+    table of the whole text for each 200,000-character chunk, so a large
+    file in `compare-detectors` took memory growing with the square of its
+    size. Answers over 16 MiB now fail, and offsets are built per chunk.
 
 ### Changed
 

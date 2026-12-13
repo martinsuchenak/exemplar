@@ -50,8 +50,17 @@ func TestNameSpans(t *testing.T) {
 		{"several recipients", "To: Ottoline Vancliff <o@x.example>; Rufus Tallow <r@x.example>", []string{"Ottoline Vancliff", "Rufus Tallow"}},
 		{"surname first", "From: Vancliff, Ottoline <o@x.example>\nSent: Monday", []string{"Vancliff, Ottoline"}},
 		{"surname first, quoted", "From: \"Okonkwo, Chidi J.\" <c@x.example>", []string{"Okonkwo, Chidi J"}},
-		{"surname first, no address", "From: Vancliff, Ottoline\nSent: Monday", []string{"Vancliff, Ottoline"}},
-		{"surname first, several", "Cc: Vancliff, Ottoline; Tallow, Rufus <r@x.example>", []string{"Tallow, Rufus", "Vancliff, Ottoline"}},
+		// Without an address, a list word must vouch for it: two
+		// capitalised words around a comma are as often a place.
+		{"surname first, no address", "From: Okonkwo, Sarah\nSent: Monday", []string{"Okonkwo, Sarah", "Sarah"}},
+		{"surname first, no address or list word", "From: Vancliff, Ottoline\nSent: Monday", nil},
+		{"surname first, several", "Cc: Okonkwo, Sarah; Tallow, Rufus <r@x.example>", []string{"Okonkwo, Sarah", "Sarah", "Tallow, Rufus"}},
+		{"places and departments", "From: Sydney, Australia\nTo: Human, Resources\nCc: Melbourne, Victoria\n\nSydney is where we met.", nil},
+		{"unvouched surname first not learned", "From: Okonkwo, Sarah\n\nOkonkwo agreed.", []string{"Okonkwo, Sarah", "Sarah"}},
+		// Mail bodies end lines in CRLF.
+		{"header CRLF", "-----Original Message-----\r\nFrom: Ottoline Vancliff\r\nSent: Monday\r\n", []string{"Ottoline Vancliff"}},
+		{"surname first CRLF", "From: Okonkwo, Sarah\r\nSent: Monday\r\n", []string{"Okonkwo, Sarah", "Sarah"}},
+		{"more header kinds", "Reply-To: Ottoline Vancliff <o@x.example>\r\nBcc: Rufus Tallow <r@x.example>\r\nSender: Petra Quill <p@x.example>\r\nResent-From: Ida Marlow <i@x.example>\r\n", []string{"Ida Marlow", "Ottoline Vancliff", "Petra Quill", "Rufus Tallow"}},
 		{"recipients split at commas", "To: Ottoline Vancliff <o@x.example>, Rufus Tallow <r@x.example>", []string{"Ottoline Vancliff", "Rufus Tallow"}},
 		{"surname first learned", "From: Vancliff, Ottoline <o@x.example>\n\nOttoline agreed.", []string{"Ottoline", "Vancliff, Ottoline"}},
 		{"header name learned", "From: Ottoline Vancliff <o@x.example>\n\nVancliff agreed.", []string{"Ottoline Vancliff", "Vancliff"}},

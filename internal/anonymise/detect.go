@@ -154,31 +154,44 @@ type presidioResult struct {
 // maxChunk keeps each request well under spaCy's one-million-character limit.
 const maxChunk = 200_000
 
-// Detect asks Presidio for entities. Presidio counts characters (code
-// points); the spans are converted to byte offsets.
+// Detect asks Presidio for entities, maxChunk characters at a time.
+// Presidio counts characters (code points); the spans are converted to byte
+// offsets within each chunk, so memory follows the chunk, not the text.
 func (p *Presidio) Detect(ctx context.Context, text string, names []string, threshold float64) ([]Span, error) {
-	runes := []rune(text)
 	var spans []Span
-	for start := 0; start < len(runes); start += maxChunk {
-		end := min(start+maxChunk, len(runes))
-		chunk := string(runes[start:end])
-		if strings.TrimSpace(chunk) == "" {
-			continue
+	for base := 0; base < len(text); {
+		// offsets[i] is the byte offset of the chunk's i-th character.
+		offsets := make([]int, 0, min(maxChunk, len(text)-base)+1)
+		end := base
+		for end < len(text) && len(offsets) < maxChunk {
+			offsets = append(offsets, end-base)
+			_, size := utf8.DecodeRuneInString(text[end:])
+			end += size
 		}
-		res, err := p.analyze(ctx, chunk, names, threshold)
-		if err != nil {
-			return nil, err
-		}
-		offsets := byteOffsets(runes, start)
-		for _, r := range res {
-			if r.Start < 0 || r.End > end-start || r.Start >= r.End {
-				continue
+		offsets = append(offsets, end-base)
+		chunk := text[base:end]
+		if strings.TrimSpace(chunk) != "" {
+			res, err := p.analyze(ctx, chunk, names, threshold)
+			if err != nil {
+				return nil, err
 			}
-			spans = append(spans, Span{Start: offsets(start + r.Start), End: offsets(start + r.End), Entity: r.EntityType})
+			n := len(offsets) - 1
+			for _, r := range res {
+				if r.Start < 0 || r.End > n || r.Start >= r.End {
+					continue
+				}
+				spans = append(spans, Span{Start: base + offsets[r.Start], End: base + offsets[r.End], Entity: r.EntityType})
+			}
 		}
+		base = end
 	}
 	return spans, nil
 }
+
+// maxPresidioResponse caps the body Presidio's answer is read from: a real
+// answer for one chunk is far smaller, and a hostile or broken service
+// sending without end would otherwise fill memory.
+const maxPresidioResponse = 16 << 20
 
 func (p *Presidio) analyze(ctx context.Context, text string, names []string, threshold float64) ([]presidioResult, error) {
 	body := presidioRequest{Text: text, Language: "en", Entities: presidioEntities, ScoreThreshold: threshold}
@@ -204,22 +217,14 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 		return nil, &presidioStatus{status: resp.Status, body: strings.TrimSpace(string(msg))}
 	}
 	var out []presidioResult
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	lr := &io.LimitedReader{R: resp.Body, N: maxPresidioResponse + 1}
+	if err := json.NewDecoder(lr).Decode(&out); err != nil {
+		if lr.N <= 0 {
+			return nil, fmt.Errorf("the answer from Presidio is over %d MiB", maxPresidioResponse>>20)
+		}
 		return nil, fmt.Errorf("decoding Presidio response: %w", err)
 	}
 	return out, nil
-}
-
-// byteOffsets returns a function turning a rune index into a byte offset.
-func byteOffsets(runes []rune, _ int) func(int) int {
-	offsets := make([]int, len(runes)+1)
-	n := 0
-	for i, r := range runes {
-		offsets[i] = n
-		n += len(string(r))
-	}
-	offsets[len(runes)] = n
-	return func(i int) int { return offsets[i] }
 }
 
 // patterns are the Go recognisers, run on every text in addition to Presidio:

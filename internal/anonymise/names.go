@@ -238,10 +238,10 @@ var signOff = regexp.MustCompile(`(?im)^[ \t>]*(?:(?:kind|best|warm|warmest|many
 // replyHeader is "Sarah Lane <sarah@…> wrote:", its group the name.
 var replyHeader = regexp.MustCompile(`(?m)(?:^|,[ \t])[ \t>]*(?:On[ \t][^\n]{0,80}?,[ \t]*)?"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<[^>\n]*>|\[[^\]\n]*\]|\([^)\n]*\))?[ \t]*wrote:`)
 
-// addressHeader is a From, To, Cc or Sent by line quoted in a body; its
-// group is the rest of the line, one or more "Name <address>" separated by
-// semicolons.
-var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|sent by)[ \t]*:[ \t]*([^\n]*)`)
+// addressHeader is a From, To, Cc, Bcc, Reply-To, Sender, Resent-From or
+// Sent by line quoted in a body; its value stops before the line's end,
+// "\r\n" or "\n", so a name ending the line is read the same in both.
+var addressHeader = regexp.MustCompile(`(?m)^[ \t>*]*(?i:from|to|cc|bcc|reply-to|sender|resent-from|sent by)[ \t]*:[ \t]*([^\r\n]*)`)
 
 // headerName is the display name of one address in such a line.
 var headerName = regexp.MustCompile(`^[ \t]*"?(\p{Lu}[\p{L}\p{M}'’-]+(?:[ \t]+\p{Lu}[\p{L}\p{M}'’.-]*){0,3})"?[ \t]*(?:<|\[mailto:|\(|$)`)
@@ -443,12 +443,10 @@ func (f *nameFinder) headers() {
 				end++
 			}
 			part := f.text[off : m[2]+end]
-			n := headerName.FindStringSubmatchIndex(part)
-			if n == nil {
-				n = headerLastFirst.FindStringSubmatchIndex(part)
-			}
-			if n != nil {
+			if n := headerName.FindStringSubmatchIndex(part); n != nil {
 				f.headerName(off+n[2], off+n[3])
+			} else if n := headerLastFirst.FindStringSubmatchIndex(part); n != nil {
+				f.lastFirstName(off+n[2], off+n[3], n[1] > n[3] && strings.ContainsAny(part[n[3]:n[1]], "<[("))
 			}
 			off = m[2] + cut[1]
 		}
@@ -469,6 +467,34 @@ func (f *nameFinder) headerName(start, end int) {
 		}
 	}
 	f.add(start, start+len(name), true)
+}
+
+// lastFirstName adds a name written surname first ("Vancliff, Ottoline"),
+// which looks like any two capitalised words around a comma ("Sydney,
+// Australia", "Human, Resources"). With an address after it, it is taken as
+// a header name. Without one it is taken only when a word is a given name
+// or surname and none is a common word, and then as an untrusted span, so
+// only its list words are learned elsewhere.
+func (f *nameFinder) lastFirstName(start, end int, addressed bool) {
+	if addressed {
+		f.headerName(start, end)
+		return
+	}
+	name := strings.TrimRight(f.text[start:end], ". \t")
+	nw := nameWords(name)
+	if len(nw) < 2 || len(nw) > 4 {
+		return
+	}
+	listed := false
+	for _, w := range nw {
+		if !w.capital || f.l.never[w.key] || f.l.common[w.key] || inList(f.l.org, w.key) {
+			return
+		}
+		listed = listed || f.listed(w)
+	}
+	if listed {
+		f.add(start, start+len(name), false)
+	}
 }
 
 // learned adds every capitalised occurrence of a word of a name already

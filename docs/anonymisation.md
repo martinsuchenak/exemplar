@@ -71,7 +71,7 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
 | Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
 | IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off; beside a hyphen (`…432-REF01`) it is still replaced | Fake digits, letters and layout kept |
-| IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | Fake digits, same layout; an IPv6 address's hex letters are kept |
+| IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
 | Street addresses, PO boxes | Pattern | A synthetic street address |
 | Message-ID, In-Reply-To, References, Content-ID | Header and `cid:` | Keyed hashes, so threads and inline images still match |
@@ -639,7 +639,8 @@ Presidio with a transformer NLP model instead of spaCy's default
 `POST /analyze` with `{text, language, entities, score_threshold}`, plus
 `ad_hoc_recognizers` holding the names the batch already knows, which it may
 ignore, and returns `[{entity_type, start, end, score}]`, offsets in
-characters). Run it
+characters). It is sent at most 200,000 characters at a time, and an
+answer over 16 MiB fails the file as the detector being unavailable. Run it
 yourself, beside exemplar: the real text goes to it. A hosted language
 model is a poor fit as the detector: its answers vary from run to run, it
 is weak at character offsets, and the text leaves your network.
@@ -655,7 +656,7 @@ names from the text itself, with word lists embedded in the binary
 | After a title (`Mr`, `Mrs`, `Ms`, `Dr`, `Prof`, `Sir`…) | `Please call Mr Lane` | `Lane` |
 | After a greeting that opens a line, one or two name words (initials aside) then ending the line or followed by `,` `!` `.` `:`; an initial's dot does not end the greeting | `Hi Sarah,` · `Dear Ms Vancliff` · `Dear Sarah J. Vancliff,` | `Sarah` · `Vancliff` · `Sarah J. Vancliff` |
 | On the line after a sign-off, when that line is only one to four capitalised words, one of them a known given name or surname | `Kind regards,`⏎`Petra Vancliff` | `Petra Vancliff` |
-| Reply and forward headers quoted in a body, every address of a `To:` or `Cc:` line (split at `;`, or at `,` after an address), names written surname first too, with or without an address | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline` | the name |
+| Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), every address of a line (split at `;`, or at `,` after an address); a name written surname first with an address after it, or without one when a word is a known given name or surname and none a common word (not `Sydney, Australia`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
 | A known given name and the capitalised words after it, one space apart (up to four; past the second only list words and initials) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
 | A capitalised word before a known surname that is not also an ordinary word, not at the start of a sentence | `ask Ottoline Shah` | the name |
 | A known given name alone | `Priya will send it` | `Priya` |
