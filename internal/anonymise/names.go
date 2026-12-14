@@ -214,10 +214,30 @@ func embeddedWord(text string, start, end int) bool {
 
 // joined reports whether exactly one space stands between two words, so
 // they can be one name; after an initial its dot may stand there too
-// ("J. Lane"). Two spaces or a tab are a table's columns.
+// ("J. Lane"). A non-breaking or other single space character is one
+// space. Two spaces or a tab are a table's columns (see wideGap).
 func joined(text string, a, b nameWord) bool {
 	gap := text[a.end:b.start]
-	return gap == " " || a.initial() && gap == ". "
+	if gap == " " || a.initial() && gap == ". " {
+		return true
+	}
+	r, size := utf8.DecodeRuneInString(gap)
+	return size == len(gap) && r != '\t' && unicode.Is(unicode.Zs, r)
+}
+
+// wideGap reports whether only a few spaces or tabs, on one line, stand
+// between two words: a table's columns, or a name typed with two spaces.
+func wideGap(text string, a, b nameWord) bool {
+	gap := text[a.end:b.start]
+	if utf8.RuneCountInString(gap) > 4 {
+		return false
+	}
+	for _, r := range gap {
+		if r != '\t' && !unicode.Is(unicode.Zs, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // titles stand before a name: "Mr Lane", "Dr. Shah".
@@ -296,7 +316,15 @@ func (f *nameFinder) run(i int) int {
 	n := 0
 	for j := i; j < len(f.ws) && n < 4; j++ {
 		w := f.ws[j]
-		if f.notName(w) || j > i && !joined(f.text, f.ws[j-1], w) {
+		if f.notName(w) {
+			break
+		}
+		// A wider gap (two spaces, a tab) is a table's columns, except
+		// after a given name before a word that is no ordinary word: a
+		// surname typed with two spaces ("Priya  Okonkwo"), which left
+		// out would stay in the output while the given name is replaced.
+		if j > i && !joined(f.text, f.ws[j-1], w) &&
+			(j != i+1 || !wideGap(f.text, f.ws[j-1], w) || !inList(f.l.given, f.ws[i].key) || f.l.common[w.key] && !inList(f.l.surname, w.key)) {
 			break
 		}
 		if inList(f.l.org, w.key) {

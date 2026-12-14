@@ -204,6 +204,24 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   - An XLSX shared string used in many cells was read whole for each to
     look for column labels, so a 3 KB workbook could take tens of
     seconds. Only short cells are read as labels now.
+- Problems an eighth Strix scan found:
+  - The unreplaced count read only detection's text of an HTML template
+    (`page.html.twig`, `.j2`), so a value left in its markup was not
+    counted. Its literal text is now read whole, as a page's is.
+  - The built-in detector took only the given name when a name's words
+    were split by a non-breaking space, two spaces or a tab, leaving the
+    surname. A single space character of any kind now joins them, and two
+    spaces or a tab do after a given name before a word that is no
+    ordinary word.
+  - Mobile numbers written `(04) 1234 5678`, `04 1234 5678` or
+    `0412.345.678` were not found without a phone label. They are now.
+  - A Presidio URL that could not be read was quoted, password and all,
+    in the error `compare-detectors` and a server's log show. It is no
+    longer quoted.
+  - `--check` could not list the values the unreplaced warning sends you
+    to it for (`Lane-2024.pdf`, `vancliff_budget_2024.xlsx`). It now
+    lists file names and identifiers kept from the original, as
+    `identifier`.
 
 ### Changed
 

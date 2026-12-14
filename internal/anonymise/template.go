@@ -170,6 +170,23 @@ func (d *tplDoc) texts() []docText {
 	return out
 }
 
+// wholeTexts is what the rewrite runs over, for the count of what is left
+// (see outputText): an HTML literal whole, markup and all, references
+// decoded as applyHTML decodes them; the rest as texts reads it.
+func (d *tplDoc) wholeTexts() []string {
+	var out []string
+	for _, s := range d.segs {
+		if s.kind == tplLiteral && d.html {
+			dec, _, _ := decodeRefs(d.text[s.start:s.end])
+			out = append(out, dec)
+		}
+	}
+	for _, t := range d.texts() {
+		out = append(out, t.value)
+	}
+	return out
+}
+
 func (d *tplDoc) rewrite(rep *replacer) (string, error) {
 	var b strings.Builder
 	last := 0

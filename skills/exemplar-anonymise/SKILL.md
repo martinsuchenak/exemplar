@@ -88,10 +88,12 @@ them.
 
 Detection is not perfect. Add `--check` (stderr) or `--check-json FILE`
 (`-` for stdout beside `--output`/`--out-dir`) to list what each output
-holds exactly as its input did: `email`, `url`, `number`, `name`, `word`.
+holds exactly as its input did: `email`, `url`, `number`, `name`, `identifier`, `word`.
 The list holds only values the output holds, so you may read it, like the
 output; it marks those values as real. Point the user at every `email`,
-`url`, `number` and `name` entry before they share the output; `word`
+`url`, `number`, `name` and `identifier` entry before they share the output (an
+`identifier` such as `Lane-2024.pdf` is where a name that could not be
+replaced is often left); `word`
 entries are mostly ordinary words. In a pipeline, act on the JSON:
 
 ```bash

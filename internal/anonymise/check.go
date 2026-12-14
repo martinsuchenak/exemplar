@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/martinsuchenak/exemplar/internal/mimetree"
@@ -26,7 +27,11 @@ const (
 	KeptURL    = "url"
 	KeptNumber = "number"
 	KeptName   = "name" // two or more capitalised words
-	KeptWord   = "word" // one capitalised word
+	// KeptIdent is a file name or identifier: words and numbers joined by
+	// hyphens, underscores or dots (Lane-2024.pdf, vancliff_budget.xlsx),
+	// where a name the anonymiser could not replace is often kept.
+	KeptIdent = "identifier"
+	KeptWord  = "word" // one capitalised word
 )
 
 // Kept is a value an anonymised file holds exactly as its original did.
@@ -43,9 +48,10 @@ var (
 	keptNumber = regexp.MustCompile(`\+?\(?\d(?:[ ().\-/]?\d){5,}`)
 	// A date, with the hour of a time after it ("13/10/2026 14" out of
 	// "13/10/2026 14:38:29"): kept on purpose, so not listed.
-	keptDate = regexp.MustCompile(`^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}(?:[ T]\d{1,2})?$`)
-	keptName = regexp.MustCompile(`\p{Lu}[\p{L}'’-]*(?: \p{Lu}[\p{L}'’-]*)+`)
-	keptWord = regexp.MustCompile(`\p{Lu}[\p{L}'’-]{2,}`)
+	keptDate  = regexp.MustCompile(`^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}(?:[ T]\d{1,2})?$`)
+	keptName  = regexp.MustCompile(`\p{Lu}[\p{L}'’-]*(?: \p{Lu}[\p{L}'’-]*)+`)
+	keptWord  = regexp.MustCompile(`\p{Lu}[\p{L}'’-]{2,}`)
+	keptIdent = regexp.MustCompile(`[\p{L}\p{N}]+(?:[-_.][\p{L}\p{N}]+)+`)
 )
 
 // Unchanged returns what anonymised holds exactly as original did, most
@@ -68,10 +74,10 @@ func kept(before, after string) []Kept {
 	var out []Kept
 	seen := map[string]bool{}
 	original := newWordIndex(before)
-	add := func(kind string, re *regexp.Regexp, skip func(string) bool) {
+	add := func(kind string, re *regexp.Regexp, text string, skip func(string) bool) {
 		counts := map[string]int{}
 		var order []string
-		for _, v := range re.FindAllString(after, -1) {
+		for _, v := range re.FindAllString(text, -1) {
 			v = strings.TrimRight(v, ".,;:")
 			if skip != nil && skip(v) {
 				continue
@@ -93,10 +99,14 @@ func kept(before, after string) []Kept {
 		}
 		out = append(out, found...)
 	}
-	add(KeptEmail, keptEmail, nil)
-	add(KeptURL, keptURL, nil)
-	add(KeptNumber, keptNumber, func(v string) bool { return keptDate.MatchString(v) })
-	add(KeptName, keptName, nil)
+	add(KeptEmail, keptEmail, after, nil)
+	add(KeptURL, keptURL, after, nil)
+	add(KeptNumber, keptNumber, after, func(v string) bool { return keptDate.MatchString(v) })
+	add(KeptName, keptName, after, nil)
+	// Identifiers outside the addresses and links already listed, with a
+	// letter in them (a date or a number is not one).
+	rest := keptURL.ReplaceAllString(keptEmail.ReplaceAllString(after, " "), " ")
+	add(KeptIdent, keptIdent, rest, func(v string) bool { return len(v) < 5 || !strings.ContainsFunc(v, unicode.IsLetter) })
 	// A word in a name already listed says nothing more.
 	var names []string
 	for _, k := range out {
@@ -105,7 +115,7 @@ func kept(before, after string) []Kept {
 		}
 	}
 	listed := newWordIndex(strings.Join(names, "\n"))
-	add(KeptWord, keptWord, listed.holds)
+	add(KeptWord, keptWord, after, listed.holds)
 	return out
 }
 
@@ -221,6 +231,12 @@ func outputText(ctx context.Context, h handler, f File) ([]string, error) {
 	return readTexts(ctx, h, f, 0, true)
 }
 
+// wholeTexter is a document whose rewrite runs over more of it than
+// detection reads (an HTML page's markup), for outputText.
+type wholeTexter interface {
+	wholeTexts() []string
+}
+
 func readTexts(ctx context.Context, h handler, f File, depth int, all bool) ([]string, error) {
 	var texts []docText
 	switch h := h.(type) {
@@ -235,9 +251,8 @@ func readTexts(ctx context.Context, h handler, f File, depth int, all bool) ([]s
 		if err != nil {
 			return nil, err
 		}
-		if hd, ok := d.(htmlDoc); ok && all {
-			dec, _, _ := decodeRefs(hd.text)
-			return []string{dec}, nil
+		if w, ok := d.(wholeTexter); ok && all {
+			return w.wholeTexts(), nil
 		}
 		texts = d.texts()
 	case ooxmlHandler:

@@ -65,7 +65,7 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | Subdomains | Domains anywhere | Generic labels (`mail`, `www`, `api`, `reply`, `mx1`…) kept; any other label (a client, product or system name) replaced with a fake, the same every time |
 | URLs | Pattern | Same scheme on the fake domain; path and query replaced |
 | Profile terms | The profile's `terms` list | The company-style fake (the same company as the domain it names), in any case, also inside identifiers; a term wins over a name a display name made of it |
-| Phone numbers | Australian patterns, any number written with its calling code (`+234 …`), and any number after a phone label (`Tel:`, `Mobile`, `Fax`, `Ph`, `Direct:`, `Direct line`) with 6 to 15 digits, ending in two or more, so `Mobile 0412 345 678 2 units` leaves the `2` | Fake digits; leading zeros and the first other digit kept (`04…`, `(02)…`, `13…`) |
+| Phone numbers | Australian patterns (mobiles as `0412 345 678`, `0412-345-678`, `0412.345.678`, `04 1234 5678` or `(04) 1234 5678`; landlines as `(02) 9123 4567`), any number written with its calling code (`+234 …`), and any number after a phone label (`Tel:`, `Mobile`, `Fax`, `Ph`, `Direct:`, `Direct line`) with 6 to 15 digits, ending in two or more, so `Mobile 0412 345 678 2 units` leaves the `2` | Fake digits; leading zeros and the first other digit kept (`04…`, `(02)…`, `13…`) |
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
@@ -102,7 +102,8 @@ or, when the name gives no format (`notes.dat`), by its media type, as it
 was rewritten. A renamed attachment keeps the extension of a format the
 anonymiser reads however long it is (`.markdown`), so it is read back in
 that format. An HTML page or part is read whole for the count (scripts,
-styles and every attribute), as the rewrite runs over all of it; `--check`
+styles and every attribute; an HTML template's literal text too,
+`page.html.twig`), as the rewrite runs over all of it; `--check`
 still lists only the text detection read. Each value still there is
 counted as unreplaced. The CLI then says on
 stderr, even with `--quiet`, how many values may still be in the output;
@@ -539,7 +540,10 @@ non-zero.
 a language the model reads poorly, a reference number with no label.
 `--check` lists on stderr what each output holds exactly as its input did:
 email and web addresses, numbers of six digits or more (dates aside),
-names (two or more capitalised words) and capitalised words. It is the
+names (two or more capitalised words), file names and identifiers (words
+and numbers joined by hyphens, underscores or dots, such as `Lane-2024.pdf`
+or `vancliff_budget_2024.xlsx`, where a name that could not be replaced is
+often left) and capitalised words. It is the
 place to start reviewing. Each file is read as the anonymiser reads its
 format, both sides, on the machine running the command: the check works
 with a server too, and nothing original is sent anywhere for it.
@@ -563,7 +567,7 @@ command before anything is anonymised:
   "unchanged": [{"kind": "name", "value": "Lumen Fabrication", "count": 2}]}]}
 ```
 
-`kind` is `email`, `url`, `number`, `name` or `word`; `count` is how often
+`kind` is `email`, `url`, `number`, `name`, `identifier` or `word`; `count` is how often
 the output holds the value; a file that failed, or could not be read back,
 has `error` instead. The list holds only values the output holds, so it
 shows nothing the output does not; what it adds is that each is real.
@@ -700,7 +704,7 @@ names from the text itself, with word lists embedded in the binary
 | After a greeting that opens a line, one or two name words (initials aside) then ending the line or followed by `,` `!` `.` `:`; an initial's dot does not end the greeting | `Hi Sarah,` · `Dear Ms Vancliff` · `Dear Sarah J. Vancliff,` | `Sarah` · `Vancliff` · `Sarah J. Vancliff` |
 | On the line after a sign-off, when that line is only one to four capitalised words, one of them a known given name or surname | `Kind regards,`⏎`Petra Vancliff` | `Petra Vancliff` |
 | Reply and forward headers quoted in a body (`From`, `To`, `Cc`, `Bcc`, `Reply-To`, `Sender`, `Resent-From`, `Sent by`; lines ending in CRLF or LF), with the lines folded onto them (starting with a space or tab), every address of a line (split at `;`, or at `,` after an address in brackets or bare, `noreply@…, Rufus Tallow <…>`); brackets after a name count as an address only when they hold an `@`, and a name of two to four capitalised words with other brackets after it is still taken (`Ottoline Vancliff (Sales)`; one word, `Sydney (AU)`, is not); display names with no addresses are split at their commas when each holds two capitalised words or more (`To: Ottoline Vancliff, Rufus Tallow`; not `Lane, Sarah J.`); a name written surname first with an address after it, or, as a name with only brackets after it, without one when it has two to four words, one a known given name or surname and none a common word (not `Sydney, Australia (AU)`; `Sarah Okonkwo (Sales)`) | `Ottoline Vancliff <…> wrote:` · `From: Rui Tallow [mailto:…]` · `From: Vancliff, Ottoline <…>` · `From: Okonkwo, Sarah` | the name |
-| A known given name and the capitalised words after it, one space apart (up to four; past the second only list words and initials) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
+| A known given name and the capitalised words after it, one space apart (a non-breaking or other single space character counts as one; up to four; past the second only list words and initials); after the given name, two spaces or a tab too when the next word is no ordinary word (`Priya  Okonkwo`) | `Sarah J. Lane`, `Priya Okonkwo` | the name |
 | A capitalised word before a known surname that is not also an ordinary word, not at the start of a sentence | `ask Ottoline Shah` | the name |
 | A known given name alone | `Priya will send it` | `Priya` |
 | A word of a name found above, wherever it is capitalised again, when it is a list word or came from a cue or a given name's run | `Okonkwo said` | `Okonkwo` |
@@ -722,7 +726,7 @@ It leaves alone given names that are also ordinary words or places (`Will`,
 (`Hi Will,`, `Will Turner`); a name word followed by a street or
 organisation word (`Thomas Street`, `Victoria Police`, `Grace Hospital`);
 surnames that are also ordinary words before them (`Unit Price`, `Paris
-Hall`); words in table columns, two spaces or a tab apart;
+Hall`); words in table columns, two spaces or a tab apart (`Priya` and `Accounts` a tab apart), unless a given name stands before a word that is no ordinary word; a name split over two lines (`Priya<br>Okonkwo`), whose surname stays;
 words that are never a name (`Hi team`, `Dear Sir`, `Dear Client`,
 `Thanks Again`, `From: The Board`);
 lower-case words; words in capitals (the engine reads those again
@@ -777,7 +781,9 @@ said back, which can quote your text, unless `--show` is given. A server's
 log names the status the same way. A failure reading Presidio's answer (a
 malformed reply, JSON that does not decode) is named by its kind only, as
 the underlying error quotes the answer's bytes; a network error names the
-addresses and the system's error. Only the entity types exemplar asks
+addresses and the system's error. A Presidio URL that cannot be read (a
+line break from a secret file, a `%` not followed by two hex digits) is
+never quoted, as it can hold a password. Only the entity types exemplar asks
 Presidio for are taken from its answer; any other is dropped, so a
 service cannot have text printed as an entity name. `RECALL` is the share of Presidio's values native found too.
 `--reference` and `--candidate` compare any two detectors: `--candidate

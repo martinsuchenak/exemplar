@@ -27,6 +27,13 @@ func parseHTML(_, text string) (doc, error) { return htmlDoc{text}, nil }
 
 func (d htmlDoc) texts() []docText { return []docText{{value: htmlPageText(d.text)}} }
 
+// wholeTexts is the page whole, references decoded as applyHTML decodes
+// them, for the count of what is left (see outputText).
+func (d htmlDoc) wholeTexts() []string {
+	dec, _, _ := decodeRefs(d.text)
+	return []string{dec}
+}
+
 func (d htmlDoc) rewrite(rep *replacer) (string, error) { return applyHTML(d.text, rep), nil }
 
 // shape is the sequence of tags, outside comments.

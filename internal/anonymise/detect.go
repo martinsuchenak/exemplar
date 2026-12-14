@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -110,6 +111,12 @@ func DetectorFailure(err error) string {
 	if errors.As(err, &pf) {
 		return pf.safe
 	}
+	// Any other error naming a URL is given without it, as a URL can hold
+	// a password.
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Op + ": " + ue.Err.Error()
+	}
 	return err.Error()
 }
 
@@ -184,9 +191,9 @@ type Presidio struct {
 	HTTP *http.Client
 }
 
-// NewPresidio returns a client for the analyzer at url (e.g. http://localhost:3000).
-func NewPresidio(url string) *Presidio {
-	return &Presidio{URL: strings.TrimRight(url, "/"), HTTP: &http.Client{Timeout: 2 * time.Minute}}
+// NewPresidio returns a client for the analyzer at addr (e.g. http://localhost:3000).
+func NewPresidio(addr string) *Presidio {
+	return &Presidio{URL: strings.TrimRight(addr, "/"), HTTP: &http.Client{Timeout: 2 * time.Minute}}
 }
 
 type presidioRecognizer struct {
@@ -267,7 +274,16 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.URL+"/analyze", bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		// The parse error quotes the URL, which can hold a password
+		// (https://user:secret@host): it is never given. Locally the
+		// reason is, which can quote a bad escape ("%zz").
+		safe := "the Presidio URL is not valid (look for a space, a line break or a % not followed by two hex digits)"
+		local := safe
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			local = "the Presidio URL is not valid: " + ue.Err.Error()
+		}
+		return nil, &presidioFailure{safe: safe, err: errors.New(local)}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.HTTP.Do(req)
@@ -305,8 +321,11 @@ var patterns = []struct {
 	{EntityURL, regexp.MustCompile(`(?i)\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"')\]]*`), 0, nil},
 	{EntityMoney, regexp.MustCompile(`(?:AUD|USD|NZD|EUR|GBP|A\$|US\$|\$|£|€)\s?\d[\d,]*(?:\.\d{1,2})?(?:\s?[kKmM]\b)?`), 0, nil},
 	{EntityMoney, regexp.MustCompile(`\b\d[\d,]*\.\d{2}\s?(?:AUD|USD|NZD|EUR|GBP|dollars)\b`), 0, nil},
-	{EntityPhone, regexp.MustCompile(`(?:\+?61\s?|\b0)4\d{2}[\s-]?\d{3}[\s-]?\d{3}\b`), 0, nil},
-	{EntityPhone, regexp.MustCompile(`(?:\+?61\s?\(?0?|\(?\b0)[2378]\)?[\s-]?\d{4}[\s-]?\d{4}\b`), 0, nil},
+	// Mobiles: 0412 345 678 with spaces, hyphens or dots, and 04 1234
+	// 5678 or (04) 1234 5678, written like a landline.
+	{EntityPhone, regexp.MustCompile(`(?:\+?61\s?|\b0)4\d{2}[\s.-]?\d{3}[\s.-]?\d{3}\b`), 0, nil},
+	{EntityPhone, regexp.MustCompile(`(?:\+?61\s?\(?0?|\(?\b0)4\)?[\s.-]?\d{4}[\s.-]?\d{4}\b`), 0, nil},
+	{EntityPhone, regexp.MustCompile(`(?:\+?61\s?\(?0?|\(?\b0)[2378]\)?[\s.-]?\d{4}[\s.-]?\d{4}\b`), 0, nil},
 	{EntityPhone, regexp.MustCompile(`\b1[38]00[\s-]?\d{3}[\s-]?\d{3}\b`), 0, nil},
 	// Any country's number written with its calling code ("+1 469-555-0100",
 	// "+213 662 34 59 10"): the "+" says it is a phone number, whatever the
