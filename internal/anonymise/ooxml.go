@@ -219,6 +219,19 @@ func (u *ooxmlUnit) prefix(n int) string {
 	return b.String()
 }
 
+// short returns the unit's text when it is at most n bytes long, and
+// false without building it when it is longer.
+func (u *ooxmlUnit) short(n int) (string, bool) {
+	total := 0
+	for _, p := range u.pieces {
+		total += len(p.value)
+	}
+	if total > n {
+		return "", false
+	}
+	return u.text(), true
+}
+
 func (u *ooxmlUnit) text() string {
 	var b strings.Builder
 	for _, p := range u.pieces {

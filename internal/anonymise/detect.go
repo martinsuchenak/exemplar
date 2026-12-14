@@ -3,11 +3,13 @@ package anonymise
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -97,12 +99,52 @@ const DetectorUnavailable = "the anonymiser's detector is unavailable; try again
 // DetectorFailure describes a detector failure for a server's log: what
 // failed (the status Presidio returned, the network error, the timeout),
 // without what Presidio said back, which could quote the text it was sent.
+// Errors from reading its answer (a malformed status line, JSON that does
+// not decode) quote the answer's bytes, so they are named by kind only.
 func DetectorFailure(err error) string {
 	var st *presidioStatus
 	if errors.As(err, &st) {
 		return "presidio returned " + st.status
 	}
+	var pf *presidioFailure
+	if errors.As(err, &pf) {
+		return pf.safe
+	}
 	return err.Error()
+}
+
+// presidioFailure is a failure calling Presidio or reading its answer:
+// err in full for the person running the tool locally, safe for a log.
+type presidioFailure struct {
+	safe string
+	err  error
+}
+
+func (e *presidioFailure) Error() string { return e.err.Error() }
+func (e *presidioFailure) Unwrap() error { return e.err }
+
+// transportFailure names what went wrong calling Presidio without quoting
+// its answer: a timeout, a network error (which names only addresses and
+// the system's error), a certificate it could not trust, or else an
+// answer that is not HTTP. net/http quotes the bytes of a malformed answer
+// in its own errors, which can be the text sent.
+func transportFailure(err error) string {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
+		return "timed out"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return op.Error()
+	}
+	var cert *tls.CertificateVerificationError
+	if errors.As(err, &cert) {
+		return "its TLS certificate is not trusted"
+	}
+	return "the answer is not HTTP"
 }
 
 // statusLine is a status code with its standard text ("500 Internal
@@ -195,7 +237,10 @@ func (p *Presidio) Detect(ctx context.Context, text string, names []string, thre
 			}
 			n := len(offsets) - 1
 			for _, r := range res {
-				if r.Start < 0 || r.End > n || r.Start >= r.End {
+				// Only the entities asked for are taken: a service that
+				// answered with any other name (the text itself, say)
+				// would have it printed as an entity by compare-detectors.
+				if r.Start < 0 || r.End > n || r.Start >= r.End || !slices.Contains(presidioEntities, r.EntityType) {
 					continue
 				}
 				spans = append(spans, Span{Start: base + offsets[r.Start], End: base + offsets[r.End], Entity: r.EntityType})
@@ -227,7 +272,7 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := p.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("calling Presidio: %w", err)
+		return nil, &presidioFailure{safe: "calling Presidio: " + transportFailure(err), err: fmt.Errorf("calling Presidio: %w", err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -240,7 +285,7 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 		if lr.N <= 0 {
 			return nil, fmt.Errorf("the answer from Presidio is over %d MiB", maxPresidioResponse>>20)
 		}
-		return nil, fmt.Errorf("decoding Presidio response: %w", err)
+		return nil, &presidioFailure{safe: "decoding Presidio response: the answer is not the JSON Presidio sends", err: fmt.Errorf("decoding Presidio response: %w", err)}
 	}
 	return out, nil
 }

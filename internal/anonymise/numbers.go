@@ -146,30 +146,30 @@ func isCardLabel(v string) bool {
 // cardRuns returns the cards written a group per cell in a table's rows
 // ("4111", "1111", "1111", "1111"): three to five cells in adjacent
 // columns, each of one to six digits, that make a card joined, in a table
-// that names a card: in a cell before them in the same row, in the row
-// above or in the table's first row. Ordinary figures (a year beside four
-// amounts) join into a valid card number about one row in ten, so without
-// the label most tables of numbers would have some rewritten.
+// that names a card: in a cell before them in the same row or in any
+// earlier row of the table (a title row may stand above the labels). A
+// row with no cells ends a table (one sheet of a workbook from the next).
+// Ordinary figures (a year beside four amounts) join into a valid card
+// number about one row in ten, so without the label most tables of
+// numbers would have some rewritten.
 //
 // Each cell is looked at for a label once, so a wide row costs its width.
 func cardRuns(rows [][]tableCell) []cardRun {
-	// firstLabel is the index of a row's first label cell, or len(row).
-	firstLabel := func(row []tableCell) int {
+	var out []cardRun
+	named := false // a row before this one in the table names a card
+	for r, row := range rows {
+		if len(row) == 0 {
+			named = false
+			continue
+		}
+		// labelAt is the index of the row's first label cell, or len(row).
+		labelAt := len(row)
 		for i, c := range row {
 			if isCardLabel(c.value) {
-				return i
+				labelAt = i
+				break
 			}
 		}
-		return len(row)
-	}
-	labelAt := make([]int, len(rows))
-	for r, row := range rows {
-		labelAt[r] = firstLabel(row)
-	}
-	head := len(rows) > 0 && labelAt[0] < len(rows[0])
-	var out []cardRun
-	for r, row := range rows {
-		above := r > 0 && labelAt[r-1] < len(rows[r-1])
 		for g := 0; g < len(row); g++ {
 			for _, k := range []int{5, 4, 3} {
 				if g+k > len(row) {
@@ -184,7 +184,7 @@ func cardRuns(rows [][]tableCell) []cardRun {
 					}
 				}
 				card := strings.Join(cells, " ")
-				if !adjacent || !allDigitCells(cells) || !validCard(card) || !head && !above && labelAt[r] >= g {
+				if !adjacent || !allDigitCells(cells) || !validCard(card) || !named && labelAt >= g {
 					continue
 				}
 				out = append(out, cardRun{row: r, first: g, n: k, card: card})
@@ -192,6 +192,7 @@ func cardRuns(rows [][]tableCell) []cardRun {
 				break
 			}
 		}
+		named = named || labelAt < len(row)
 	}
 	return out
 }

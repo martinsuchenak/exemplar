@@ -183,6 +183,27 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   - An XLSX shared string used in many cells was copied once per cell
     while looking for cards, so a 14 KB workbook could take over a
     gigabyte. Only the first 256 bytes of a cell are read for that now.
+- Problems a seventh Strix scan found:
+  - The unreplaced count missed values in a multipart email's preamble
+    and epilogue, in an HTML page's scripts, styles and attributes, and
+    in a rewritten attachment whose extension is over five characters
+    (`staff.markdown`, renamed without one). All of these are now read
+    back; a renamed attachment keeps the extension of a format the
+    anonymiser reads.
+  - A failure reading Presidio's answer (a malformed reply, JSON that
+    does not decode) put the answer's bytes, which can quote the text,
+    in a server's log and in `compare-detectors` output. Such failures
+    are now named by kind.
+  - `compare-detectors` printed any entity type Presidio answered with.
+    Only the types asked for are taken now.
+  - Cards written a group per cell were found only in the first data row
+    when a title row stood above the labels. A label in any earlier row of
+    the table now counts, and each sheet is its own table.
+  - A card group in a number cell under a `Phone` column made the XLSX
+    fail with overlapping edits. The cell is now rewritten once.
+  - An XLSX shared string used in many cells was read whole for each to
+    look for column labels, so a 3 KB workbook could take tens of
+    seconds. Only short cells are read as labels now.
 
 ### Changed
 

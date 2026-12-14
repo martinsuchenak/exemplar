@@ -514,14 +514,40 @@ func parseCellRef(ref string) (col, row int, ok bool) {
 // its labels down a column ("Name", "Email", "Phone"), is not taken for
 // values.
 func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
-	text := func(c xlsxCell) string {
+	// unitOf is the unit holding a cell's text, or -1.
+	unitOf := func(c xlsxCell) int {
 		switch {
 		case c.shared >= 0 && c.shared < len(x.shared) && x.shared[c.shared] >= 0:
-			return pkg.units[x.shared[c.shared]].text()
+			return x.shared[c.shared]
 		case c.unit >= 0:
-			return pkg.units[c.unit].text()
+			return c.unit
+		}
+		return -1
+	}
+	// hint is what a cell's text labels its column as. A label is short:
+	// a long text (a shared string used in thousands of cells) is not read
+	// for one, so it costs nothing per cell.
+	hint := func(c xlsxCell) string {
+		if u := unitOf(c); u >= 0 {
+			if t, ok := pkg.units[u].short(maxLabel); ok {
+				return fieldHint(t)
+			}
 		}
 		return ""
+	}
+	// blank reports whether a cell holds no text but spaces.
+	blank := func(c xlsxCell) bool {
+		if c.number != nil {
+			return strings.TrimSpace(c.number.text) == ""
+		}
+		if u := unitOf(c); u >= 0 {
+			for _, p := range pkg.units[u].pieces {
+				if strings.TrimSpace(p.value) != "" {
+					return false
+				}
+			}
+		}
+		return true
 	}
 	mark := func(u int, entity string) {
 		if u >= 0 && pkg.units[u].entity == "" {
@@ -534,7 +560,7 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 			if header >= 0 && c.row != header {
 				break
 			}
-			if h := fieldHint(text(c)); h != "" {
+			if h := hint(c); h != "" {
 				header, hints[c.col] = c.row, h
 			}
 		}
@@ -543,8 +569,8 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 		// the sheet's first row with text.
 		labels := header
 		for i := 0; labels < 0 && i < len(g.cells); i++ {
-			if text(g.cells[i]) != "" {
-				labels = g.cells[i].row
+			if c := g.cells[i]; c.number == nil && !blank(c) {
+				labels = c.row
 			}
 		}
 		for _, c := range g.cells {
@@ -556,15 +582,9 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 				pkg.units[u].columns = append(pkg.units[u].columns, g.part.name+"!"+strconv.Itoa(c.col))
 			}
 		}
-		value := func(c xlsxCell) string {
-			if c.number != nil {
-				return strings.TrimSpace(c.number.text)
-			}
-			return strings.TrimSpace(text(c))
-		}
 		filled := map[int]bool{}
 		for _, c := range g.cells {
-			if c.row > header && value(c) != "" {
+			if c.row > header && !blank(c) {
 				filled[c.row] = true
 			}
 		}
@@ -578,11 +598,10 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 			if h == "" || c.row <= header || c.row >= end || ended[c.col] {
 				continue
 			}
-			v := value(c)
-			if v == "" {
+			if blank(c) {
 				continue
 			}
-			if fieldHint(v) != "" {
+			if hint(c) != "" {
 				ended[c.col] = true // another label ends the block
 				continue
 			}
@@ -591,7 +610,7 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 				mark(x.shared[c.shared], h)
 			case c.unit >= 0:
 				mark(c.unit, h)
-			case c.number != nil && h == EntityPhone && isDigits(v) && len(v) >= minPhoneDigits:
+			case c.number != nil && h == EntityPhone && isDigits(strings.TrimSpace(c.number.text)) && len(strings.TrimSpace(c.number.text)) >= minPhoneDigits:
 				// A phone number typed as a number: its digits are faked,
 				// so it stays one.
 				pkg.add(ooxmlUnit{part: g.part, entity: EntityPhone, initialsOf: -1,
@@ -609,6 +628,12 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 // string of several runs gets the new value in its first run. A cell's
 // text is read only as far as a card label needs (maxLabel), so a long
 // shared string used in many cells is not copied for each.
+// ooxmlSpot is where a piece starts in a part.
+type ooxmlSpot struct {
+	part  *ooxmlPart
+	start int
+}
+
 func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v string)) {
 	var rows [][]tableCell
 	var refs [][]xlsxCell
@@ -632,13 +657,35 @@ func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v
 			rows[last] = append(rows[last], tableCell{col: c.col, value: v})
 			refs[last] = append(refs[last], c)
 		}
+		if len(rows) > start {
+			// A row with no cells ends the sheet's table (see cardRuns).
+			rows, refs, parts = append(rows, nil), append(refs, nil), append(parts, nil)
+		}
 	}
+	// numberUnits finds the unit already made for a number cell (a phone
+	// number typed as a number, under a phone column), so a card group
+	// there replaces its value instead of adding a second edit of the
+	// same bytes.
+	var numberUnits map[ooxmlSpot]int
 	set := func(r, i int, v string) {
 		c := refs[r][i]
 		fake := func(context.Context, *Engine, string) (string, error) { return v, nil }
 		u := c.unit
 		switch {
 		case c.number != nil:
+			if numberUnits == nil {
+				numberUnits = map[ooxmlSpot]int{}
+				for k, unit := range pkg.units {
+					if len(unit.pieces) == 1 && !unit.pieces[0].attr {
+						numberUnits[ooxmlSpot{unit.part, unit.pieces[0].start}] = k
+					}
+				}
+			}
+			if k, ok := numberUnits[ooxmlSpot{parts[r], c.number.start}]; ok {
+				pkg.units[k].fake, pkg.units[k].rewrite = fake, nil
+				return
+			}
+			numberUnits[ooxmlSpot{parts[r], c.number.start}] = len(pkg.units)
 			pkg.add(ooxmlUnit{part: parts[r], fake: fake, initialsOf: -1,
 				pieces: []ooxmlPiece{{start: c.number.start, end: c.number.end, value: c.number.text}}})
 			return

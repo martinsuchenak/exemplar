@@ -208,10 +208,24 @@ func ReadText(ctx context.Context, f File) ([]string, error) {
 }
 
 func readText(ctx context.Context, h handler, f File, depth int) ([]string, error) {
+	return readTexts(ctx, h, f, depth, false)
+}
+
+// outputText returns all the text of an anonymised file that the rewrite
+// could have left a value in, for the count of what is left (see
+// Output.settle): what readText returns, and an HTML page whole (its
+// scripts, styles and every attribute, as the rewrite runs over all of it,
+// with character references decoded as the rewrite decodes them). --check
+// reads only what detection read, so its listing is not filled with markup.
+func outputText(ctx context.Context, h handler, f File) ([]string, error) {
+	return readTexts(ctx, h, f, 0, true)
+}
+
+func readTexts(ctx context.Context, h handler, f File, depth int, all bool) ([]string, error) {
 	var texts []docText
 	switch h := h.(type) {
 	case emailHandler:
-		return emailText(ctx, f.Data, depth)
+		return emailText(ctx, f.Data, depth, all)
 	case docHandler:
 		text, _, err := decodeText(f.Data)
 		if err != nil {
@@ -220,6 +234,10 @@ func readText(ctx context.Context, h handler, f File, depth int) ([]string, erro
 		d, err := h.parse(f.Name, text)
 		if err != nil {
 			return nil, err
+		}
+		if hd, ok := d.(htmlDoc); ok && all {
+			dec, _, _ := decodeRefs(hd.text)
+			return []string{dec}, nil
 		}
 		texts = d.texts()
 	case ooxmlHandler:
@@ -256,7 +274,10 @@ func readText(ctx context.Context, h handler, f File, depth int) ([]string, erro
 // emailText returns an email's header values, text parts, attached emails'
 // text and the text of attachments in a format the anonymiser reads (one it
 // cannot read was replaced, so holds nothing of the original).
-func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
+//
+// It also returns a multipart's preamble and epilogue, which the rewrite
+// changes too. With all, an HTML part is read whole (see outputText).
+func emailText(ctx context.Context, data []byte, depth int, all bool) ([]string, error) {
 	if depth > mimetree.MaxDepth {
 		return nil, fmt.Errorf("attached emails nest more than %d levels deep", mimetree.MaxDepth)
 	}
@@ -270,6 +291,7 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 			out = append(out, mimetree.DecodeHeader(h.Value))
 		}
 		if p.IsMultipart() {
+			out = append(out, string(p.Preamble), string(p.Epilogue))
 			return
 		}
 		// The parts are read as rewriteLeaf rewrote them, so every part
@@ -280,7 +302,7 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 		switch {
 		case mt == "message/rfc822":
 			if b, err := p.Decoded(); err == nil {
-				if inner, err := emailText(ctx, b, depth+1); err == nil {
+				if inner, err := emailText(ctx, b, depth+1, all); err == nil {
 					out = append(out, inner...)
 				}
 			}
@@ -292,6 +314,9 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 			return
 		case isBodyText(p):
 			if t, err := p.Text(); err == nil {
+				if all && mt == "text/html" {
+					t, _, _ = decodeRefs(t)
+				}
 				out = append(out, t)
 			}
 			return
@@ -314,7 +339,7 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 		if err != nil {
 			return
 		}
-		if inner, err := readText(ctx, def.handler, File{Name: name, Data: b}, depth+1); err == nil {
+		if inner, err := readTexts(ctx, def.handler, File{Name: name, Data: b}, depth+1, all); err == nil {
 			out = append(out, inner...)
 		}
 	})

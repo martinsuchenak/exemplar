@@ -384,14 +384,18 @@ func filename(p *mimetree.Part) string {
 }
 
 // renameAttachment replaces a file name with attachment-<hash>.<ext> or
-// image-<hash>.<ext>, keeping a short extension.
+// image-<hash>.<ext>, keeping a short extension, or the extension of a
+// format the anonymiser reads whatever its length (.markdown), so the
+// rewritten attachment is read back in its format for the count of what is
+// left (see emailText).
 func (e *Engine) renameAttachment(p *mimetree.Part, name string, inline bool) {
 	prefix := "attachment"
 	if inline {
 		prefix = "image"
 	}
 	fake := prefix + "-" + e.key.Hex("file", name, 6)
-	if ext := strings.TrimPrefix(path.Ext(name), "."); ext != "" && len(ext) <= 5 {
+	_, ferr := findFormat(name)
+	if ext := strings.TrimPrefix(path.Ext(name), "."); ext != "" && (len(ext) <= 5 || ferr == nil) {
 		fake += "." + strings.ToLower(ext)
 	}
 	if d := p.Header.Get("Content-Disposition"); d != "" {
