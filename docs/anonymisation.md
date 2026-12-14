@@ -69,7 +69,7 @@ later` (see [Presidio](#presidio)); the native detector never fails this way.
 | ABN, ACN | Labelled patterns | Fake digits, same layout |
 | Tax file numbers, Medicare card numbers | After their labels (`TFN:`, `Tax file number`, `Medicare No.`) whatever the digits; a column or key labelled `TFN` or `Medicare`; without a label, a number standing alone, written as these are (`123 456 782`, `2123 45670 1`, or the digits together), whose check digit holds | Fake digits, same layout |
 | Bank account numbers, BSBs | Their labels (`BSB: 062-000`, `Account No. 1234 5678`); a column or key labelled `BSB` or `Account Number` | Fake digits, same layout |
-| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`), or written a group per cell of a CSV, TSV or XLSX table (three to five cells of one to six digits in adjacent columns, as text or as numbers, in a table that names a card: `card`, `Visa`, `Mastercard` or `Amex` in a cell before them in the row, in the row above or in the table's first row; ordinary figures join into a valid card about one row in ten, so without a label none is taken), whose cells are changed only there, so a group elsewhere (`2023`) stays; an XLSX shared string is one copy, so it changes in every cell that uses it; when a window over the number before a card also passes the check, both are replaced as one; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
+| Payment card numbers | A run of 13 to 19 digits, together or grouped as cards print them (`4111 1111 1111 1111`, Amex's `3782 822463 10005`), starting 2 to 6, whose Luhn check digit holds, starting at any group of a run (`Order 88213 4111 1111 1111 1111`), or written a group per cell of a CSV, TSV or XLSX table (three to five cells of one to six digits in adjacent columns, as text or as numbers, in a table that names a card: the word `card` or `cards`, `cardholder`, `Visa`, `Mastercard` or `Amex` (not a longer word such as `Cardboard`) in the first 256 bytes of a cell before them in the row, of the row above or of the table's first row; ordinary figures join into a valid card about one row in ten, so without a label none is taken), whose cells are changed only there, so a group elsewhere (`2023`) stays; an XLSX shared string is one copy, so it changes in every cell that uses it; a cell of several runs (part of it bold) gets the new group in its first run; when a window over the number before a card also passes the check, both are replaced as one; digits after it (`… 1111 12/27`) are left off; beside a hyphen (`…1111-ref`) it is still replaced | Fake digits, same layout |
 | IBANs | A country code, two check digits and up to 30 letters and digits, together or in fours, whose mod-97 check holds; a word after it (`… 7034 EUR`) is left off; beside a hyphen (`…432-REF01`) it is still replaced | Fake digits, letters and layout kept |
 | IP addresses | IPv4 standing alone (not inside a version number like `1.2.3.4.5`, octets up to 255; four single digits like `3.1.2.1` are taken for a clause number), and IPv6 addresses with a group of two or more characters (`2001:db8::1`, also after `IPv6:` or `ip6:`, with a `::` at either end kept as part of it, `fe80::`, `::2024`; not times like `12:30:45`, MAC addresses or `::1`); both ends of a range (`10.0.0.1-10.0.0.50`) | IPv4: fake digits, same layout. IPv6: every hex character but the first two (which say what kind of address it is: `fe80`, `fd`) faked, colons and case kept, so `fd00::1` and `cafe::babe` change too |
 | Money | `$`, `AUD` patterns | Fake digits, same layout |
@@ -95,7 +95,11 @@ no letter or digit stands beside it: `Lane` in `Lane-2024.pdf`,
 `vancliff` in `vancliff_budget.xlsx`, or a name replaced in one CSV column
 and left in another. A place inside a fake does not count (`A$5` in the
 fake `A$5,713`), and neither does a value that is also one of the fakes.
-Each value still there is counted as unreplaced. The CLI then says on
+Every part of an email that kept text is read back, whatever its name:
+body text, a calendar part (`invite.ics`), delivery reports, and a
+rewritten attachment by its name or, when the name gives no format
+(`notes.dat`), by its media type, as it was rewritten. Each value still
+there is counted as unreplaced. The CLI then says on
 stderr, even with `--quiet`, how many values may still be in the output;
 `ingest` shows it in the status column, the API in `X-Exemplar-Unreplaced`
 and `unreplaced`. When it is not 0, read the output (`--check` lists what
@@ -762,8 +766,10 @@ both found counts as `BOTH` even when they typed it differently. A file
 named twice is compared once. A file that cannot be read is skipped with
 its reason; a charset the file names is left out of that reason unless
 `--show` is given, since the file's sender wrote it. When Presidio fails, the command says what it
-returned (the status) but not what it said back, which can quote your text,
-unless `--show` is given. `RECALL` is the share of Presidio's values native found too.
+returned (the status code with its standard text, never the reason phrase
+the service sent, which a wrapper can fill with your text) but not what it
+said back, which can quote your text, unless `--show` is given. A server's
+log names the status the same way. `RECALL` is the share of Presidio's values native found too.
 `--reference` and `--candidate` compare any two detectors: `--candidate
 combined` shows what running native beside Presidio adds, and
 `--reference combined` what dropping Presidio would cost.

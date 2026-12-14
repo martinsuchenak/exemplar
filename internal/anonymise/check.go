@@ -272,6 +272,9 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 		if p.IsMultipart() {
 			return
 		}
+		// The parts are read as rewriteLeaf rewrote them, so every part
+		// that kept text is read: body text (a named calendar part too),
+		// reports, and attachments by name or else by media type.
 		mt, _ := p.MediaType()
 		name := filename(p)
 		switch {
@@ -282,19 +285,29 @@ func emailText(ctx context.Context, data []byte, depth int) ([]string, error) {
 				}
 			}
 			return
-		case strings.HasPrefix(mt, "text/") && name == "":
+		case reportTypes[mt]:
+			if b, err := p.Decoded(); err == nil {
+				out = append(out, string(b))
+			}
+			return
+		case isBodyText(p):
 			if t, err := p.Text(); err == nil {
 				out = append(out, t)
 			}
 			return
 		}
-		if name == "" {
-			if f, ok := attachmentFormats[mt]; ok {
-				name = NameFor(f)
-			}
-		}
 		def, err := findFormat(name)
-		if err != nil || def.format == FormatEmail {
+		if err != nil {
+			f, ok := attachmentFormats[mt]
+			if !ok {
+				return
+			}
+			if def, err = findFormat(NameFor(f)); err != nil {
+				return
+			}
+			name = NameFor(f)
+		}
+		if def.format == FormatEmail {
 			return
 		}
 		b, err := p.Decoded()

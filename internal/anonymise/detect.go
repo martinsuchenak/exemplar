@@ -105,14 +105,26 @@ func DetectorFailure(err error) string {
 	return err.Error()
 }
 
+// statusLine is a status code with its standard text ("500 Internal
+// Server Error"). The reason phrase the server sent is not used: it is
+// the server's own text, and a wrapper round Presidio can put the text it
+// was sent there, which would then reach a server's log.
+func statusLine(code int) string {
+	if t := http.StatusText(code); t != "" {
+		return fmt.Sprintf("%d %s", code, t)
+	}
+	return fmt.Sprintf("%d", code)
+}
+
 // presidioStatus is an error status from Presidio, with what it said; the
-// person running the tool locally sees both.
+// person running the tool locally sees both, the body quoted so control
+// characters in it cannot drive their terminal.
 type presidioStatus struct {
 	status, body string
 }
 
 func (e *presidioStatus) Error() string {
-	return fmt.Sprintf("presidio returned %s: %s", e.status, e.body)
+	return fmt.Sprintf("presidio returned %s: %q", e.status, e.body)
 }
 
 // PublicError is err's message for a server's caller: DetectorUnavailable
@@ -220,7 +232,7 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, &presidioStatus{status: resp.Status, body: strings.TrimSpace(string(msg))}
+		return nil, &presidioStatus{status: statusLine(resp.StatusCode), body: strings.TrimSpace(string(msg))}
 	}
 	var out []presidioResult
 	lr := &io.LimitedReader{R: resp.Body, N: maxPresidioResponse + 1}

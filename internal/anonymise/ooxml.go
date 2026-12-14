@@ -203,6 +203,22 @@ type ooxmlPiece struct {
 	attr       bool
 }
 
+// prefix returns the first n bytes of the unit's text, without building
+// the whole of a long one. A cut text ends in "…", so it is never taken
+// for a short value (a card's group) that it only starts like.
+func (u *ooxmlUnit) prefix(n int) string {
+	var b strings.Builder
+	for _, p := range u.pieces {
+		if b.Len()+len(p.value) > n {
+			b.WriteString(p.value[:n-b.Len()])
+			b.WriteString("…")
+			break
+		}
+		b.WriteString(p.value)
+	}
+	return b.String()
+}
+
 func (u *ooxmlUnit) text() string {
 	var b strings.Builder
 	for _, p := range u.pieces {
@@ -511,6 +527,15 @@ func (pkg *ooxmlPackage) rewrite(ctx context.Context, e *Engine, rep *replacer, 
 				return nil, err
 			}
 			values = []string{v}
+			if len(u.pieces) > 1 {
+				// A value in several runs (part of a cell in bold): the
+				// new value goes in the first run, the others are emptied.
+				pieces := make([]string, len(u.pieces))
+				for j, p := range u.pieces {
+					pieces[j] = p.value
+				}
+				values = distribute(pieces, []textswap.Match{{Start: 0, End: len(old), To: v}})
+			}
 		case u.rewrite != nil:
 			v, err := u.rewrite(rep, old)
 			if err != nil {

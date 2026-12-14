@@ -125,8 +125,23 @@ type cardRun struct {
 	card string
 }
 
-// cardLabelRe is a word that names a payment card, in a table's label.
-var cardLabelRe = regexp.MustCompile(`(?i)\b(?:card\w*|visa|master\s?card|amex|american express)\b`)
+// cardLabelRe is a word that names a payment card, in a table's label:
+// "Card", "Cards", "Card number", "Cardholder", "Visa". A longer word that
+// only starts with "card" ("Cardboard", "Cardiff") is not one.
+var cardLabelRe = regexp.MustCompile(`(?i)\b(?:cards?|card ?holders?|visa|master ?cards?|amex|american express)\b`)
+
+// maxLabel is how much of a cell is looked at for a card label: a heading
+// is short, and a long cell read whole for every row would cost its length
+// each time.
+const maxLabel = 256
+
+// isCardLabel reports whether a cell names a payment card.
+func isCardLabel(v string) bool {
+	if len(v) > maxLabel {
+		v = v[:maxLabel]
+	}
+	return cardLabelRe.MatchString(v)
+}
 
 // cardRuns returns the cards written a group per cell in a table's rows
 // ("4111", "1111", "1111", "1111"): three to five cells in adjacent
@@ -135,19 +150,26 @@ var cardLabelRe = regexp.MustCompile(`(?i)\b(?:card\w*|visa|master\s?card|amex|a
 // above or in the table's first row. Ordinary figures (a year beside four
 // amounts) join into a valid card number about one row in ten, so without
 // the label most tables of numbers would have some rewritten.
+//
+// Each cell is looked at for a label once, so a wide row costs its width.
 func cardRuns(rows [][]tableCell) []cardRun {
-	labelled := func(cells []tableCell) bool {
-		for _, c := range cells {
-			if cardLabelRe.MatchString(c.value) {
-				return true
+	// firstLabel is the index of a row's first label cell, or len(row).
+	firstLabel := func(row []tableCell) int {
+		for i, c := range row {
+			if isCardLabel(c.value) {
+				return i
 			}
 		}
-		return false
+		return len(row)
 	}
-	head := len(rows) > 0 && labelled(rows[0])
+	labelAt := make([]int, len(rows))
+	for r, row := range rows {
+		labelAt[r] = firstLabel(row)
+	}
+	head := len(rows) > 0 && labelAt[0] < len(rows[0])
 	var out []cardRun
 	for r, row := range rows {
-		above := r > 0 && labelled(rows[r-1])
+		above := r > 0 && labelAt[r-1] < len(rows[r-1])
 		for g := 0; g < len(row); g++ {
 			for _, k := range []int{5, 4, 3} {
 				if g+k > len(row) {
@@ -162,7 +184,7 @@ func cardRuns(rows [][]tableCell) []cardRun {
 					}
 				}
 				card := strings.Join(cells, " ")
-				if !adjacent || !allDigitCells(cells) || !validCard(card) || !head && !above && !labelled(row[:g]) {
+				if !adjacent || !allDigitCells(cells) || !validCard(card) || !head && !above && labelAt[r] >= g {
 					continue
 				}
 				out = append(out, cardRun{row: r, first: g, n: k, card: card})

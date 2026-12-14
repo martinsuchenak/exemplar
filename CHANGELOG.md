@@ -163,6 +163,26 @@ version without one); see [docs/development.md](docs/development.md#releasing).
   - `anonymise --detector native` without `--local` ran on the server's
     detector, which may send the text to Presidio, without a word. It is
     now refused, as `--patterns-only` already was.
+- Problems a sixth Strix scan found:
+  - The unreplaced count and `--check` skipped email parts whose name
+    gives no format: a calendar part named `.ics`, or an attachment
+    rewritten by its media type (`notes.dat`, `text/csv`). They are now
+    read back as they were rewritten.
+  - A Presidio error's reason phrase was copied into the error, so a
+    wrapper that put the text there had it printed by
+    `compare-detectors` without `--show` and written to a server's log.
+    The standard text for the status code is used instead, and the body
+    shown locally is quoted.
+  - A card written a group per XLSX cell was reported as replaced but
+    kept when a cell held several runs (part of it bold). The new group
+    now goes in the cell's first run.
+  - A column heading that only starts with "card" (`Cardboard`) made the
+    table's figures cards. Only the words for a card count now.
+  - A wide table row of card-shaped groups took time growing with the
+    square of its width (15 s for 32,000 cells). It is now linear.
+  - An XLSX shared string used in many cells was copied once per cell
+    while looking for cards, so a 14 KB workbook could take over a
+    gigabyte. Only the first 256 bytes of a cell are read for that now.
 
 ### Changed
 

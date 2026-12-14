@@ -605,8 +605,10 @@ func (x *xlsxBook) markColumns(pkg *ooxmlPackage) {
 // number, for cards written a group per cell (see cardRuns), and a function
 // that gives cell i of row r a new value. A number cell's value is
 // rewritten where it stands, and so is an inline string's. A shared
-// string changes in every cell that uses it, as Excel keeps one copy; a
-// shared string or inline string of several runs is left to the replacer.
+// string changes in every cell that uses it, as Excel keeps one copy. A
+// string of several runs gets the new value in its first run. A cell's
+// text is read only as far as a card label needs (maxLabel), so a long
+// shared string used in many cells is not copied for each.
 func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v string)) {
 	var rows [][]tableCell
 	var refs [][]xlsxCell
@@ -619,9 +621,9 @@ func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v
 			case c.number != nil:
 				v = c.number.text
 			case c.shared >= 0 && c.shared < len(x.shared) && x.shared[c.shared] >= 0:
-				v = pkg.units[x.shared[c.shared]].text()
+				v = pkg.units[x.shared[c.shared]].prefix(maxLabel)
 			case c.unit >= 0:
-				v = pkg.units[c.unit].text()
+				v = pkg.units[c.unit].prefix(maxLabel)
 			}
 			if len(rows) == start || refs[len(refs)-1][0].row != c.row {
 				rows, refs, parts = append(rows, nil), append(refs, nil), append(parts, g.part)
@@ -643,7 +645,7 @@ func (x *xlsxBook) tableRows(pkg *ooxmlPackage) ([][]tableCell, func(r, i int, v
 		case c.shared >= 0 && c.shared < len(x.shared):
 			u = x.shared[c.shared]
 		}
-		if u >= 0 && len(pkg.units[u].pieces) == 1 && pkg.units[u].rewrite == nil {
+		if u >= 0 && len(pkg.units[u].pieces) > 0 && pkg.units[u].rewrite == nil {
 			pkg.units[u].fake = fake
 		}
 	}
