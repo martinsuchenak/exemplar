@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -254,13 +255,10 @@ func (p *Presidio) Detect(ctx context.Context, text string, names []string, thre
 		offsets = append(offsets, end-base)
 		chunk := text[base:end]
 		if strings.TrimSpace(chunk) != "" {
-			res, err := p.analyze(ctx, chunk, names, threshold)
+			n := len(offsets) - 1
+			res, err := p.analyze(ctx, chunk, names, threshold, n/maxSpansPer+64)
 			if err != nil {
 				return nil, err
-			}
-			n := len(offsets) - 1
-			if len(res) > n/maxSpansPer+64 {
-				return nil, fmt.Errorf("presidio found more entities than a text of %d characters can hold", n)
 			}
 			for _, r := range res {
 				// Only the entities asked for are taken: a service that
@@ -282,7 +280,12 @@ func (p *Presidio) Detect(ctx context.Context, text string, names []string, thre
 // sending without end would otherwise fill memory.
 const maxPresidioResponse = 16 << 20
 
-func (p *Presidio) analyze(ctx context.Context, text string, names []string, threshold float64) ([]presidioResult, error) {
+// analyze sends text to Presidio and reads its answer, refusing one of more
+// than most entities. The answer is read one entity at a time and refused
+// as soon as it has too many, so a body of many tiny entities costs memory
+// for at most most of them, not for all it holds (a 15 MiB answer of empty
+// entities, decoded whole, held over 600 MiB).
+func (p *Presidio) analyze(ctx context.Context, text string, names []string, threshold float64, most int) ([]presidioResult, error) {
 	body := presidioRequest{Text: text, Language: "en", Entities: presidioEntities, ScoreThreshold: threshold}
 	if len(names) > 0 {
 		body.AdHoc = []presidioRecognizer{{Name: "exemplar_header_names", SupportedLanguage: "en", SupportedEntity: EntityPerson, DenyList: names}}
@@ -314,13 +317,56 @@ func (p *Presidio) analyze(ctx context.Context, text string, names []string, thr
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return nil, &presidioStatus{status: statusLine(resp.StatusCode), body: strings.TrimSpace(string(msg))}
 	}
-	var out []presidioResult
 	lr := &io.LimitedReader{R: resp.Body, N: maxPresidioResponse + 1}
-	if err := json.NewDecoder(lr).Decode(&out); err != nil {
+	out, err := decodeResults(json.NewDecoder(lr), most, utf8.RuneCountInString(text))
+	if err != nil {
+		var many tooManyEntities
+		if errors.As(err, &many) {
+			return nil, err
+		}
 		if lr.N <= 0 {
 			return nil, fmt.Errorf("the answer from Presidio is over %d MiB", maxPresidioResponse>>20)
 		}
 		return nil, &presidioFailure{safe: "decoding Presidio response: the answer is not the JSON Presidio sends", err: fmt.Errorf("decoding Presidio response: %w", err)}
+	}
+	return out, nil
+}
+
+// tooManyEntities: Presidio answered with more entities than the text sent
+// could hold (see maxSpansPer).
+type tooManyEntities struct{ chars int }
+
+func (e tooManyEntities) Error() string {
+	return fmt.Sprintf("presidio found more entities than a text of %d characters can hold", e.chars)
+}
+
+// decodeResults reads Presidio's answer, a JSON array of entities (or
+// null), one entity at a time, failing once it holds more than most. chars
+// is the text's length, for the error.
+func decodeResults(dec *json.Decoder, most, chars int) ([]presidioResult, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if tok == nil {
+		return nil, nil
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return nil, errors.New("the answer is not a list")
+	}
+	var out []presidioResult
+	for dec.More() {
+		if len(out) == most {
+			return nil, tooManyEntities{chars: chars}
+		}
+		var r presidioResult
+		if err := dec.Decode(&r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -551,17 +597,23 @@ func capsParts(text string) (capsText, bool) {
 }
 
 // at maps a span of c.text to the original text; false when the span is
-// malformed or not inside one part.
+// malformed or not inside one part. The parts are in order in c.text, so
+// the one a span starts in is found by binary search: a text of many runs
+// of capitals returns about as many spans, and walking the parts for each
+// cost their product.
 func (c capsText) at(s Span) (Span, bool) {
 	if s.Start < 0 || s.Start >= s.End {
 		return Span{}, false
 	}
-	for _, p := range c.parts {
-		if s.Start >= p[1] && s.End <= p[1]+p[2] {
-			return Span{Start: s.Start - p[1] + p[0], End: s.End - p[1] + p[0], Entity: s.Entity}, true
-		}
+	i := sort.Search(len(c.parts), func(i int) bool { return c.parts[i][1] > s.Start }) - 1
+	if i < 0 {
+		return Span{}, false
 	}
-	return Span{}, false
+	p := c.parts[i]
+	if s.End > p[1]+p[2] {
+		return Span{}, false
+	}
+	return Span{Start: s.Start - p[1] + p[0], End: s.End - p[1] + p[0], Entity: s.Entity}, true
 }
 
 // wordSpans returns the byte spans of s's space-separated words.

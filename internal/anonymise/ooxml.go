@@ -268,7 +268,7 @@ func (h ooxmlHandler) anonymise(ctx context.Context, e *Engine, file File) (*Out
 		return nil, err
 	}
 	if set != nil {
-		fakeCells(f, pairs, set)
+		e.fakeCells(f, pairs, set)
 	}
 	out := &Output{Replacements: pairs, Entities: f.entities, rep: rep, found: f}
 	if out.Data, err = pkg.rewrite(ctx, e, rep, out); err != nil {

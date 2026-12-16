@@ -114,6 +114,17 @@ func (d *jsonDoc) texts() []docText {
 	return out
 }
 
+// wholeTexts is every string, keys too, for the count of what is left (see
+// outputText): keys are never changed, so a name or number detected in a
+// value and also used as a key stands in the output, and must be counted.
+func (d *jsonDoc) wholeTexts() []string {
+	out := make([]string, 0, len(d.strings))
+	for _, s := range d.strings {
+		out = append(out, s.value)
+	}
+	return out
+}
+
 func (d *jsonDoc) rewrite(rep *replacer) (string, error) {
 	var b strings.Builder
 	last := 0

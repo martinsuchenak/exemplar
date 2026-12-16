@@ -199,9 +199,14 @@ func (e *Engine) rewriteLeaf(ctx context.Context, p *mimetree.Part, rep *replace
 		if err := e.rewriteAt(ctx, inner, rep, out, false, depth+1); err != nil {
 			return err
 		}
-		if p.Encoding() == "base64" {
-			p.SetBytes(inner.Bytes())
-		} else {
+		// Written back in the part's own encoding, as a report is below:
+		// an attached message left as plain text under a quoted-printable
+		// label decodes to a broken message ("=" taken as an escape), whose
+		// text the count of what is left could not read.
+		switch p.Encoding() {
+		case "base64", "quoted-printable":
+			p.SetContent(inner.Bytes())
+		default:
 			p.Body = inner.Bytes()
 		}
 	case reportTypes[mt]:

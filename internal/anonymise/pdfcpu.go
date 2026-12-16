@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -93,7 +94,7 @@ func stableID(data []byte) []byte {
 func readPDFContext(c context.Context, data []byte) (ctx *model.Context, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			ctx, err = nil, fmt.Errorf("reading the PDF's objects: %v", r)
+			ctx, err = nil, pdfcpuError("reading the PDF's objects", fmt.Errorf("pdfcpu panicked: %v", r))
 		}
 	}()
 	// Stateless: pdfcpu's default configuration reads and writes a folder
@@ -111,7 +112,7 @@ func readPDFContext(c context.Context, data []byte) (ctx *model.Context, err err
 	conf.WriteXRefStream = false
 	ctx, err = api.ReadContext(c, bytes.NewReader(data), conf)
 	if err != nil {
-		return nil, fmt.Errorf("reading the PDF's objects: %w", err)
+		return nil, pdfcpuError("reading the PDF's objects", err)
 	}
 	return ctx, nil
 }
@@ -143,7 +144,7 @@ var pdfInlineImage = regexp.MustCompile(`(?:^|\s)BI\s*/`)
 // rewrite, so such a page is written again by PDFium, which replaces them.
 func inlineImages(c context.Context, ctx *model.Context) ([]bool, error) {
 	if err := ctx.EnsurePageCount(); err != nil {
-		return nil, fmt.Errorf("reading the PDF's pages: %w", err)
+		return nil, pdfcpuError("reading the PDF's pages", err)
 	}
 	x := ctx.XRefTable
 	out := make([]bool, x.PageCount)
@@ -151,7 +152,7 @@ func inlineImages(c context.Context, ctx *model.Context) ([]bool, error) {
 	for i := range out {
 		d, _, _, err := x.PageDict(c, i+1, false)
 		if err != nil || d == nil {
-			return nil, fmt.Errorf("reading page %d: %v", i+1, err)
+			return nil, pdfcpuError(fmt.Sprintf("reading page %d", i+1), err)
 		}
 		contents, ok := d.Find("Contents")
 		if !ok {
@@ -159,7 +160,7 @@ func inlineImages(c context.Context, ctx *model.Context) ([]bool, error) {
 		}
 		o, err := x.Dereference(contents)
 		if err != nil {
-			return nil, fmt.Errorf("reading page %d: %w", i+1, err)
+			return nil, pdfcpuError(fmt.Sprintf("reading page %d", i+1), err)
 		}
 		streams := []types.Object{o}
 		if a, ok := o.(types.Array); ok {
@@ -168,14 +169,14 @@ func inlineImages(c context.Context, ctx *model.Context) ([]bool, error) {
 		for _, r := range streams {
 			so, err := x.Dereference(r)
 			if err != nil {
-				return nil, fmt.Errorf("reading page %d: %w", i+1, err)
+				return nil, pdfcpuError(fmt.Sprintf("reading page %d", i+1), err)
 			}
 			sd, ok := so.(types.StreamDict)
 			if !ok {
 				continue
 			}
 			if err := sd.DecodeWithLimit(pdfMaxDecoded); err != nil {
-				return nil, fmt.Errorf("reading page %d: %w", i+1, err)
+				return nil, pdfcpuError(fmt.Sprintf("reading page %d", i+1), err)
 			}
 			decoded += len(sd.Content)
 			if decoded > pdfMaxContentTotal {
@@ -196,7 +197,7 @@ func inlineImages(c context.Context, ctx *model.Context) ([]bool, error) {
 func pdfFinish(c context.Context, data []byte, rep *replacer, links [][]pdfLink, out *Output) (result []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			result, err = nil, fmt.Errorf("writing the PDF's objects: %v", r)
+			result, err = nil, pdfcpuError("writing the PDF's objects", fmt.Errorf("pdfcpu panicked: %v", r))
 		}
 	}()
 	ctx, err := readPDFContext(c, data)
@@ -204,7 +205,7 @@ func pdfFinish(c context.Context, data []byte, rep *replacer, links [][]pdfLink,
 		return nil, err
 	}
 	if err := ctx.EnsurePageCount(); err != nil {
-		return nil, fmt.Errorf("reading the PDF's pages: %w", err)
+		return nil, pdfcpuError("reading the PDF's pages", err)
 	}
 	x := ctx.XRefTable
 	if err := repairForms(x); err != nil {
@@ -235,12 +236,12 @@ func pdfFinish(c context.Context, data []byte, rep *replacer, links [][]pdfLink,
 		info := types.NewDict()
 		info.InsertString("Producer", "exemplar")
 		if x.Info, err = x.IndRefForNewObject(info); err != nil {
-			return nil, fmt.Errorf("writing the PDF's objects: %w", err)
+			return nil, pdfcpuError("writing the PDF's objects", err)
 		}
 	}
 	var b bytes.Buffer
 	if err := api.WriteContext(c, ctx, &b); err != nil {
-		return nil, fmt.Errorf("writing the PDF's objects: %w", err)
+		return nil, pdfcpuError("writing the PDF's objects", err)
 	}
 	written := b.Bytes()
 	for name := range dropped {
@@ -274,14 +275,14 @@ func repairForms(x *model.XRefTable) error {
 		for _, r := range refs {
 			o, err := x.Dereference(r)
 			if err != nil {
-				return fmt.Errorf("repairing a form: %w", err)
+				return pdfcpuError("repairing a form", err)
 			}
 			cs, ok := o.(types.StreamDict)
 			if !ok {
 				return fmt.Errorf("repairing a form: its new content is a %T", o)
 			}
 			if err := cs.DecodeWithLimit(pdfMaxDecoded); err != nil {
-				return fmt.Errorf("repairing a form: %w", err)
+				return pdfcpuError("repairing a form", err)
 			}
 			if len(content)+len(cs.Content)+1 > pdfMaxFormContent {
 				return fmt.Errorf("repairing a form: its content expands past %d MiB in total", pdfMaxFormContent>>20)
@@ -296,7 +297,7 @@ func repairForms(x *model.XRefTable) error {
 		sd.Delete("Contents")
 		sd.Content = content
 		if err := sd.Encode(); err != nil {
-			return fmt.Errorf("repairing a form: %w", err)
+			return pdfcpuError("repairing a form", err)
 		}
 		e.Object = sd
 	}
@@ -328,7 +329,7 @@ func blankImages(x *model.XRefTable) error {
 		sd.FilterPipeline = nil
 		sd.Content = []byte{0xd9}
 		if err := sd.Encode(); err != nil {
-			return fmt.Errorf("replacing an image: %w", err)
+			return pdfcpuError("replacing an image", err)
 		}
 		e.Object = sd
 	}
@@ -424,12 +425,12 @@ func addLinks(c context.Context, x *model.XRefTable, rep *replacer, links [][]pd
 		}
 		d, _, err := pageRef(i)
 		if err != nil {
-			return fmt.Errorf("adding links: %w", err)
+			return pdfcpuError("adding links", err)
 		}
 		var annots types.Array
 		if a, ok := d.Find("Annots"); ok {
 			if annots, err = x.DereferenceArray(a); err != nil {
-				return fmt.Errorf("adding links: %w", err)
+				return pdfcpuError("adding links", err)
 			}
 		}
 		for _, l := range page {
@@ -454,7 +455,7 @@ func addLinks(c context.Context, x *model.XRefTable, rep *replacer, links [][]pd
 			}
 			ref, err := x.IndRefForNewObject(link)
 			if err != nil {
-				return fmt.Errorf("adding links: %w", err)
+				return pdfcpuError("adding links", err)
 			}
 			annots = append(annots, *ref)
 		}
@@ -579,3 +580,26 @@ func sortedObjects(x *model.XRefTable) []int {
 	sort.Ints(nrs)
 	return nrs
 }
+
+// pdfcpuError reports that pdfcpu could not do what, without its own
+// message: pdfcpu quotes what it read ("stream filter[0] \"Sarah Lane
+// 0412 345 678\": invalid filter"), so the file's own text, terminal
+// escapes and all, would reach stderr, a skipped-file reason or the server
+// log. The cause is kept for errors.Is (a cancelled run stays one).
+func pdfcpuError(what string, err error) error {
+	return &pdfcpuFailure{what: what, err: err}
+}
+
+type pdfcpuFailure struct {
+	what string
+	err  error
+}
+
+func (e *pdfcpuFailure) Error() string {
+	if errors.Is(e.err, context.Canceled) || errors.Is(e.err, context.DeadlineExceeded) {
+		return e.what + ": " + e.err.Error()
+	}
+	return e.what + ": the PDF library could not read it"
+}
+
+func (e *pdfcpuFailure) Unwrap() error { return e.err }

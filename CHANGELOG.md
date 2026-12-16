@@ -246,6 +246,31 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     time and sizes its word list once, and the unreplaced count indexes
     only the values' words: a 48 MB text peaks at about 580 MB instead of
     1.5 GB. `exemplar.nomad` sets `GOMEMLIMIT` to 90% of the task's memory.
+- Problems a tenth Strix scan found:
+  - A payment card written one group per cell of a CSV or XLSX table was
+    left as it was, and not counted, when another file in the batch had
+    already given the joined card text a fake that is not a card (a header
+    display name written as the card). The cells now get a card fake of
+    their own.
+  - The unreplaced count took time in proportion to cells times values, so
+    a 600 KB contact list took about 7 minutes. It now grows with the
+    output's length.
+  - The pass that reads words in capitals again mapped each name it found
+    back by walking every line it read, so a text of many lines in
+    capitals took minutes. It now looks each one up directly.
+  - A JSON key is never changed, but it was not read for the count either,
+    so a name or number found in a value and also used as a key stayed
+    uncounted. Keys are now counted.
+  - An attached message in quoted-printable was written back as plain text
+    under its quoted-printable label, so it decoded broken and what was
+    left in it was not counted. It keeps its encoding now.
+  - Presidio's answer was decoded whole before its entities were counted,
+    so a 15 MiB answer of tiny entities held over 600 MiB. It is now read
+    one entity at a time and refused as soon as it holds too many.
+  - When the PDF library refused a file, its message, which can quote any
+    name in the PDF (terminal escapes too), was printed in the skipped or
+    failed reason and the server log. Only the step that failed is named
+    now.
 
 ### Changed
 

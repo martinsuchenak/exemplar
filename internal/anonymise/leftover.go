@@ -20,25 +20,25 @@ import (
 //
 // Each value is looked for only where its rarest run of letters and digits
 // stands (see runIndex), so a file of many values costs about one pass per
-// value's few places, not one per value over the whole text. The texts are
-// read one at a time, and only the runs of the values are indexed, so the
-// memory held beyond a lower-cased copy of one text grows with the places
-// the values stand, not with the text.
+// value's few places, not one per value over the whole text. Everything
+// about the values (their runs, which run each is filed under) is worked
+// out once, and a text visits only the values filed under a run it holds,
+// so a table of many short cells costs its length plus its matches, not
+// cells times values. The texts are read one at a time, and only the runs
+// of the values are indexed, so the memory held beyond a lower-cased copy
+// of one text grows with the places the values stand, not with the text.
 func leftovers(texts []string, originals, fakes []string, exact map[string]bool) int {
 	isFake := map[string]bool{}
-	foldedFakes := make([]string, 0, len(fakes))
+	var folded, written lookups
 	for _, f := range fakes {
 		f = foldSameLength(f)
-		isFake[f] = true
-		foldedFakes = append(foldedFakes, f)
+		if !isFake[f] {
+			isFake[f] = true
+			folded.add(f, "", true)
+		}
 	}
-	// One key per original to look for: folded, or as written for exact.
-	type want struct {
-		orig, key string
-	}
-	var wants []want
-	var foldedValues, writtenValues []string
 	seen := map[string]bool{}
+	wanted := 0
 	for _, o := range originals {
 		key := foldSameLength(o)
 		if exact[o] {
@@ -48,32 +48,32 @@ func leftovers(texts []string, originals, fakes []string, exact map[string]bool)
 			continue
 		}
 		seen[key] = true
-		wants = append(wants, want{o, key})
+		wanted++
 		if exact[o] {
-			writtenValues = append(writtenValues, o, strings.ToUpper(o))
+			// A one-word name counts as written or in capitals.
+			written.add(o, key, false)
+			if u := strings.ToUpper(o); u != o {
+				written.add(u, key, false)
+			}
 		} else {
-			foldedValues = append(foldedValues, key)
+			folded.add(key, key, false)
 		}
 	}
-	if len(wants) == 0 {
+	if wanted == 0 {
 		return 0
 	}
-	foldedValues = append(foldedValues, foldedFakes...)
 
 	left := map[string]bool{}
 	for _, text := range texts {
-		folded := newRunIndex(foldSameLength(text), foldedValues)
-		var written runIndex
-		if len(writtenValues) > 0 {
-			written = newRunIndex(text, writtenValues)
-		}
-
+		fx := newRunIndex(foldSameLength(text), folded.needed)
 		var covers [][2]int
-		for _, f := range foldedFakes {
-			for _, at := range folded.places(f) {
-				covers = append(covers, [2]int{at, at + len(f)})
+		folded.each(fx, func(l lookup) {
+			if l.fake {
+				for _, at := range fx.places(l.value, l.runs) {
+					covers = append(covers, [2]int{at, at + len(l.value)})
+				}
 			}
-		}
+		})
 		sort.Slice(covers, func(i, j int) bool { return covers[i][0] < covers[j][0] })
 		// reach[i] is the furthest end of covers[0..i], so the cover
 		// starting at or before a place that reaches furthest is found by
@@ -89,26 +89,76 @@ func leftovers(texts []string, originals, fakes []string, exact map[string]bool)
 			i := sort.Search(len(covers), func(i int) bool { return covers[i][0] > start }) - 1
 			return i >= 0 && reach[i] >= end
 		}
-
-		for _, w := range wants {
-			if left[w.key] {
-				continue
-			}
-			var places []int
-			if exact[w.orig] {
-				places = append(written.places(w.orig), written.places(strings.ToUpper(w.orig))...)
-			} else {
-				places = folded.places(w.key)
-			}
-			for _, at := range places {
-				if !covered(at, at+len(w.key)) {
-					left[w.key] = true
-					break
+		check := func(x runIndex) func(lookup) {
+			return func(l lookup) {
+				if l.fake || left[l.key] {
+					return
+				}
+				for _, at := range x.places(l.value, l.runs) {
+					if !covered(at, at+len(l.value)) {
+						left[l.key] = true
+						return
+					}
 				}
 			}
 		}
+		folded.each(fx, check(fx))
+		if len(written.all) > 0 {
+			wx := newRunIndex(text, written.needed)
+			written.each(wx, check(wx))
+		}
 	}
 	return len(left)
+}
+
+// lookup is one string leftovers looks for: an original (counted under
+// key) or a fake (whose places cover what stands inside them).
+type lookup struct {
+	value, key string
+	fake       bool
+	runs       [][2]int
+}
+
+// lookups files each lookup under its first run, so a text visits only
+// those whose first run it holds; one with no run (all punctuation) is
+// looked for in every text.
+type lookups struct {
+	all    []lookup
+	byRun  map[string][]int
+	noRun  []int
+	needed map[string]bool
+}
+
+func (ls *lookups) add(value, key string, fake bool) {
+	if ls.byRun == nil {
+		ls.byRun = map[string][]int{}
+		ls.needed = map[string]bool{}
+	}
+	l := lookup{value: value, key: key, fake: fake, runs: alnumRuns(value)}
+	i := len(ls.all)
+	ls.all = append(ls.all, l)
+	if len(l.runs) == 0 {
+		ls.noRun = append(ls.noRun, i)
+		return
+	}
+	for _, r := range l.runs {
+		ls.needed[value[r[0]:r[1]]] = true
+	}
+	first := value[l.runs[0][0]:l.runs[0][1]]
+	ls.byRun[first] = append(ls.byRun[first], i)
+}
+
+// each calls fn with every lookup that can stand in x's text: those with
+// no run, and those filed under a run x holds.
+func (ls *lookups) each(x runIndex, fn func(lookup)) {
+	for _, i := range ls.noRun {
+		fn(ls.all[i])
+	}
+	for run := range x.at {
+		for _, i := range ls.byRun[run] {
+			fn(ls.all[i])
+		}
+	}
 }
 
 // foldSameLength lower-cases s rune by rune, keeping a rune whose lower
@@ -139,13 +189,9 @@ type runIndex struct {
 	at   map[string][]int
 }
 
-// newRunIndex indexes the runs of text that are runs of values: the only
-// ones places looks up.
-func newRunIndex(text string, values []string) runIndex {
-	needed := map[string]bool{}
-	for _, v := range values {
-		forRuns(v, func(start, end int) { needed[v[start:end]] = true })
-	}
+// newRunIndex indexes the runs of text that are in needed, the runs of the
+// values looked for: the only ones places looks up.
+func newRunIndex(text string, needed map[string]bool) runIndex {
 	x := runIndex{text: text, at: map[string][]int{}}
 	forRuns(text, func(start, end int) {
 		if w := text[start:end]; needed[w] {
@@ -155,13 +201,12 @@ func newRunIndex(text string, values []string) runIndex {
 	return x
 }
 
-// places returns where v stands in the text with no letter or digit
-// beside it.
-func (x runIndex) places(v string) []int {
+// places returns where v, whose runs are runs (alnumRuns(v)), stands in
+// the text with no letter or digit beside it.
+func (x runIndex) places(v string, runs [][2]int) []int {
 	if v == "" {
 		return nil
 	}
-	runs := alnumRuns(v)
 	var out []int
 	if len(runs) == 0 {
 		for i := 0; ; {

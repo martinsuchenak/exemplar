@@ -143,7 +143,7 @@ func (h docHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 		return nil, err
 	}
 	if isTable {
-		fakeCells(f, pairs, table.setCell)
+		e.fakeCells(f, pairs, table.setCell)
 	}
 	out, err := d.rewrite(rep)
 	if err != nil {
@@ -160,10 +160,16 @@ func (h docHandler) anonymise(ctx context.Context, e *Engine, file File) (*Outpu
 }
 
 // fakeCells gives the cells of each card written a group per cell its
-// fake's digits, cut to the cells' lengths.
-func fakeCells(f *found, pairs map[string]string, set func(r, i int, v string)) {
+// fake's digits, cut to the cells' lengths. The batch may already map the
+// joined card text to a fake that is not a card's digits (a header display
+// name written as the card got a name): the cells then get a card fake of
+// their own, so the card is never left as it was.
+func (e *Engine) fakeCells(f *found, pairs map[string]string, set func(r, i int, v string)) {
 	for _, c := range f.cards {
 		values := cellFakes(c, pairs[c.card])
+		if values == nil {
+			values = cellFakes(c, e.fakeDigits(EntityCreditCard, c.card))
+		}
 		for i, v := range values {
 			set(c.row, c.first+i, v)
 		}

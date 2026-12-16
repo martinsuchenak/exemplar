@@ -135,10 +135,11 @@ func TestPresidioClient(t *testing.T) {
 	if _, err := NewPresidio(closed.URL).Detect(ctx, "text", nil, 0.5); err == nil {
 		t.Error("closed server accepted")
 	}
-	// An answer with no end is cut off at maxPresidioResponse.
+	// An answer with no end is cut off at maxPresidioResponse (one entity
+	// whose type never ends: many entities are refused sooner, by count).
 	endless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("["))
-		item := []byte(`{"entity_type":"PERSON","start":0,"end":1,"score":1},`)
+		_, _ = w.Write([]byte(`[{"entity_type":"`))
+		item := []byte(strings.Repeat("P", 4096))
 		for written := 0; written <= maxPresidioResponse; written += len(item) {
 			if _, err := w.Write(item); err != nil {
 				return
