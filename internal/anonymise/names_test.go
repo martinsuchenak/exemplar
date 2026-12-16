@@ -136,7 +136,7 @@ func TestNameListsAreWords(t *testing.T) {
 			t.Errorf("%s list has %d words", name, len(m))
 		}
 		for w := range m {
-			if ws := nameWords(w); len(ws) != 1 || ws[0].text != w {
+			if ws := nameWords(w); len(ws) != 1 || w[ws[0].start:ws[0].end] != w {
 				t.Errorf("%s list holds %q, not one word", name, w)
 			}
 		}

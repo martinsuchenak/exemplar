@@ -78,7 +78,9 @@ func readList(name string) map[string]bool {
 }
 
 // fold lower-cases a word and drops its accents, so lists match "José" and
-// "JOSÉ" as "jose".
+// "JOSÉ" as "jose". It also turns the typographic apostrophes word
+// processors and mail clients type (’ and ʼ) into the ASCII one the lists
+// use, so "O’Sullivan" matches "o'sullivan".
 func fold(w string) string {
 	ascii := true
 	for i := 0; i < len(w) && ascii; i++ {
@@ -87,6 +89,7 @@ func fold(w string) string {
 	if ascii {
 		return strings.ToLower(w)
 	}
+	w = apostrophes.Replace(w)
 	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
 	s, _, err := transform.String(t, w)
 	if err != nil {
@@ -94,6 +97,9 @@ func fold(w string) string {
 	}
 	return strings.ToLower(s)
 }
+
+// apostrophes maps the apostrophes a name can be typed with to the ASCII one.
+var apostrophes = strings.NewReplacer("’", "'", "ʼ", "'")
 
 // inList reports whether a folded word, or one part of it when hyphenated
 // ("shah-patel"), is in the list.
@@ -116,7 +122,6 @@ func inList(list map[string]bool, key string) bool {
 // hyphens inside it (O'Brien, Walker-Ross), as byte offsets.
 type nameWord struct {
 	start, end int
-	text       string
 	key        string // folded, for the lists
 	// capital: the word starts with a capital and is not all capitals (the
 	// engine reads runs in capitals again title-cased), or it is a single
@@ -128,14 +133,35 @@ type nameWord struct {
 	// embedded: it is part of an address, path or identifier (a dot, @,
 	// slash, underscore or digit touches it).
 	embedded bool
+	// single: the word is one letter.
+	single bool
 }
 
-func (w nameWord) initial() bool { return utf8.RuneCountInString(w.text) == 1 }
+func (w nameWord) initial() bool { return w.single }
 
-// nameWords splits text into words.
+// nameWords splits text into words. The words are counted first, so the
+// slice is made once at its size: growing it by appending would allocate
+// several times what it ends up holding, for a text of millions of words.
 func nameWords(text string) []nameWord {
-	var out []nameWord
-	isInner := func(r rune) bool { return r == '\'' || r == '’' || r == '-' }
+	n := 0
+	scanWords(text, func(int, int) { n++ })
+	out := make([]nameWord, 0, n)
+	scanWords(text, func(start, end int) {
+		word := text[start:end]
+		w := nameWord{start: start, end: end, key: fold(word), single: utf8.RuneCountInString(word) == 1}
+		first, _ := utf8.DecodeRuneInString(word)
+		w.capital = unicode.IsUpper(first) && (w.single || strings.ToUpper(word) != word)
+		w.sentenceStart = sentenceStart(text, start)
+		w.embedded = embeddedWord(text, start, end)
+		out = append(out, w)
+	})
+	return out
+}
+
+// scanWords calls fn with the span of each word of text: letters and marks,
+// with an apostrophe or hyphen inside one when a letter follows it.
+func scanWords(text string, fn func(start, end int)) {
+	isInner := func(r rune) bool { return r == '\'' || r == '’' || r == 'ʼ' || r == '-' }
 	isLetter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
 	for i := 0; i < len(text); {
 		r, size := utf8.DecodeRuneInString(text[i:])
@@ -157,15 +183,8 @@ func nameWords(text string) []nameWord {
 			}
 			break
 		}
-		w := nameWord{start: start, end: i, text: text[start:i]}
-		w.key = fold(w.text)
-		first, _ := utf8.DecodeRuneInString(w.text)
-		w.capital = unicode.IsUpper(first) && (strings.ToUpper(w.text) != w.text || w.initial())
-		w.sentenceStart = sentenceStart(text, start)
-		w.embedded = embeddedWord(text, start, i)
-		out = append(out, w)
+		fn(start, i)
 	}
-	return out
 }
 
 // sentenceStart reports whether the word at start opens a sentence or line.
@@ -361,12 +380,69 @@ func (f *nameFinder) greetingWords(j, n int) int {
 }
 
 // nameSpans returns the people's names the native detector finds in text.
+//
+// A long text is read in pieces (see detectPieces): the finder holds a
+// record per word, which for a text of tens of megabytes read whole came
+// to several times its size. The names each piece's cues give are learned
+// across all of them, then every piece is read again for those names, so
+// a surname a sign-off gives is found wherever it stands, as in a short
+// text.
 func nameSpans(text string) []Span {
-	f := &nameFinder{l: lists(), text: text, ws: nameWords(text)}
-	f.words()
-	f.signOffs()
-	f.headers()
-	return f.learned()
+	pieces := detectPieces(text, maxDetectPiece)
+	l := lists()
+	known := map[string]bool{}
+	var spans [][]Span
+	for _, p := range pieces {
+		f := &nameFinder{l: l, text: p, ws: nameWords(p)}
+		f.words()
+		f.signOffs()
+		f.headers()
+		f.learn(known)
+		spans = append(spans, f.spans)
+	}
+	var out []Span
+	base := 0
+	for i, p := range pieces {
+		ss := spans[i]
+		if len(known) > 0 {
+			f := &nameFinder{l: l, text: p, ws: nameWords(p), spans: ss}
+			ss = f.known(known)
+		}
+		for _, s := range ss {
+			out = append(out, Span{Start: base + s.Start, End: base + s.End, Entity: s.Entity})
+		}
+		base += len(p)
+	}
+	return out
+}
+
+// maxDetectPiece is the most text the name finder reads at once.
+const maxDetectPiece = 1 << 20
+
+// detectPieces splits text into pieces of at most max bytes, each ending
+// at a blank line where there is one in its second half, else at a line
+// end, else at a space, else at a character boundary: a cue and the name
+// it gives rarely stand across a blank line.
+func detectPieces(text string, max int) []string {
+	var out []string
+	for len(text) > max {
+		cut := -1
+		for _, sep := range []string{"\n\n", "\n", " "} {
+			if i := strings.LastIndex(text[max/2:max], sep); i >= 0 {
+				cut = max/2 + i + len(sep)
+				break
+			}
+		}
+		if cut < 0 {
+			cut = max
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+		}
+		out = append(out, text[:cut])
+		text = text[cut:]
+	}
+	return append(out, text)
 }
 
 // words applies the word rules: titles, greetings and the lists.
@@ -618,16 +694,13 @@ func (f *nameFinder) unaddressedName(start, end int) {
 	}
 }
 
-// learned adds every capitalised occurrence of a word of a name already
-// found ("Okonkwo" after "Sarah Okonkwo"). A word is learned only when it is
-// a list word or came from a cue or a name a known given name starts, so a
-// phrase the surname rule took wrongly cannot spread;
-// one that is also a common word ("Lane") counts only where it does not
-// open a sentence. The words are swept in order against the sorted spans,
-// so a long text costs one pass.
-func (f *nameFinder) learned() []Span {
+// learn adds to known the words of the names found, so known can find
+// every other capitalised place they stand ("Okonkwo" after "Sarah
+// Okonkwo"). A word is learned only when it is a list word or came from a
+// cue or a name a known given name starts, so a phrase the surname rule
+// took wrongly cannot spread.
+func (f *nameFinder) learn(known map[string]bool) {
 	l := f.l
-	known := map[string]bool{}
 	for k, s := range f.spans {
 		for _, w := range nameWords(f.text[s.Start:s.End]) {
 			if w.initial() || l.never[w.key] || titles[w.key] || inList(l.org, w.key) {
@@ -638,9 +711,14 @@ func (f *nameFinder) learned() []Span {
 			}
 		}
 	}
-	if len(known) == 0 {
-		return f.spans
-	}
+}
+
+// known returns the spans found, and every other place a known word
+// stands as a name: capitalised, not part of an address, and, for one that
+// is also a common word ("Lane"), not opening a sentence. The words are
+// swept in order against the sorted spans, so a long text costs one pass.
+func (f *nameFinder) known(known map[string]bool) []Span {
+	l := f.l
 	sorted := append([]Span(nil), f.spans...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Start < sorted[j].Start })
 	spans := f.spans

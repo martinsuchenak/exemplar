@@ -93,7 +93,11 @@ every value found (by the detector or from the headers) is looked for in
 it, in any case (an exact-case name as written or in capitals), wherever
 no letter or digit stands beside it: `Lane` in `Lane-2024.pdf`,
 `vancliff` in `vancliff_budget.xlsx`, or a name replaced in one CSV column
-and left in another. A place inside a fake does not count (`A$5` in the
+and left in another. A word of another script is not a letter beside a
+number or a Latin word, as Chinese, Japanese and Thai put no space between
+words: `0412 345 678` in `电话0412 345 678` stands alone, so it is replaced,
+as the patterns found it (`Телефон0412 345 678` too), while in
+`INV0412 345 678` it does not. A place inside a fake does not count (`A$5` in the
 fake `A$5,713`), and neither does a value that is also one of the fakes.
 Every part of an email that kept text is read back, whatever its name:
 body text, a calendar part (`invite.ics`), delivery reports, a
@@ -103,8 +107,12 @@ was rewritten. A renamed attachment keeps the extension of a format the
 anonymiser reads however long it is (`.markdown`), so it is read back in
 that format. An HTML page or part is read whole for the count (scripts,
 styles and every attribute; an HTML template's literal text too,
-`page.html.twig`), as the rewrite runs over all of it; `--check`
-still lists only the text detection read. Each value still there is
+`page.html.twig`), as the rewrite runs over all of it, and so is the text
+detection read: a name split by an inline tag (`Priya <b>Okonkwo</b>`) is
+found there but cannot be replaced in the markup, so it is counted.
+`--check` still lists only the text detection read. A rewritten delivery
+report is written back in its own transfer encoding (base64 stays
+base64), so it is read back too. Each value still there is
 counted as unreplaced. The CLI then says on
 stderr, even with `--quiet`, how many values may still be in the output;
 `ingest` shows it in the status column, the API in `X-Exemplar-Unreplaced`
@@ -687,7 +695,12 @@ Presidio with a transformer NLP model instead of spaCy's default
 `ad_hoc_recognizers` holding the names the batch already knows, which it may
 ignore, and returns `[{entity_type, start, end, score}]`, offsets in
 characters). It is sent at most 200,000 characters at a time, and an
-answer over 16 MiB fails the file as the detector being unavailable. Run it
+answer over 16 MiB, or with more entities than one for every 3 characters
+(plus 64) of its text, fails the file as the detector being unavailable.
+The client follows no redirect: a 307 would have it send the text again
+to whatever host the answer names, so a redirect fails the file
+(`presidio returned 307 Temporary Redirect`); give the URL the service
+answers on. Run it
 yourself, beside exemplar: the real text goes to it. A hosted language
 model is a poor fit as the detector: its answers vary from run to run, it
 is weak at character offsets, and the text leaves your network.
@@ -709,8 +722,13 @@ names from the text itself, with word lists embedded in the binary
 | A known given name alone | `Priya will send it` | `Priya` |
 | A word of a name found above, wherever it is capitalised again, when it is a list word or came from a cue or a given name's run | `Okonkwo said` | `Okonkwo` |
 
-The lists are matched case and accents aside (`José` is `Jose`), and each
-part of a hyphenated name on its own (`Shah-Patel`).
+The lists are matched case and accents aside (`José` is `Jose`), with any
+apostrophe (`O’Sullivan`, as word processors and mail clients type it, is
+`O'Sullivan`), and each part of a hyphenated name on its own
+(`Shah-Patel`). A text over 1 MiB is read in pieces of at most 1 MiB, cut
+at blank lines where it can be; the names the cues give in any piece are
+then looked for in every piece, so a surname a sign-off gives is found
+throughout, and memory follows the piece, not the text.
 
 A name written surname first (`Vancliff, Ottoline`) is faked in that
 order with the same fakes as `Ottoline Vancliff`, and an initial is faked

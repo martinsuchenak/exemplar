@@ -192,9 +192,25 @@ type Presidio struct {
 }
 
 // NewPresidio returns a client for the analyzer at addr (e.g. http://localhost:3000).
+//
+// The client follows no redirect: a 307 or 308 would have it send the
+// text again, to whatever host the answer names. A redirect is reported as
+// the status it is ("presidio returned 307 Temporary Redirect").
 func NewPresidio(addr string) *Presidio {
-	return &Presidio{URL: strings.TrimRight(addr, "/"), HTTP: &http.Client{Timeout: 2 * time.Minute}}
+	return &Presidio{URL: strings.TrimRight(addr, "/"), HTTP: &http.Client{
+		Timeout: 2 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}}
 }
+
+// maxSpansPer is the fewest characters a real answer has per entity:
+// Presidio finds entities of two characters or more, with something
+// between them ("Al Li Al"), and of the few types asked for, few overlap. An answer with more (the same span over and
+// over, say) is refused, so what Detect holds grows with the text, not
+// with what a hostile or broken service sends for each chunk.
+const maxSpansPer = 3
 
 type presidioRecognizer struct {
 	Name              string   `json:"name"`
@@ -243,6 +259,9 @@ func (p *Presidio) Detect(ctx context.Context, text string, names []string, thre
 				return nil, err
 			}
 			n := len(offsets) - 1
+			if len(res) > n/maxSpansPer+64 {
+				return nil, fmt.Errorf("presidio found more entities than a text of %d characters can hold", n)
+			}
 			for _, r := range res {
 				// Only the entities asked for are taken: a service that
 				// answered with any other name (the text itself, say)

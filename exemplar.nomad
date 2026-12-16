@@ -145,6 +145,9 @@ job "exemplar" {
         # together: a run of up to 100 MiB fits in 1 GiB.
         MAX_INGEST_MB       = "100"
         MAX_CONCURRENT_RUNS = var.runs
+        # Go's collector works harder as memory nears this, 90% of the
+        # task's, rather than letting garbage grow to twice what is live.
+        GOMEMLIMIT = "${floor(1024 * var.runs * 0.9)}MiB"
       }
 
       # The anonymisation key, from the Nomad variable nomad/jobs/exemplar

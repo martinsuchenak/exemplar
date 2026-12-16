@@ -134,3 +134,28 @@ func TestWordBounded(t *testing.T) {
 		}
 	}
 }
+
+// Digits and Latin letters join each other, letters of other scripts join
+// each other, and a mark joins anything; a Latin letter or digit does not
+// join another script's letter, and '_' joins nothing.
+func TestJoined(t *testing.T) {
+	for _, c := range []struct {
+		a, b rune
+		want bool
+	}{
+		{'a', '0', true}, {'a', 'é', true}, {'д', 'и', true}, {'电', '话', true},
+		{'话', '0', false}, {'н', '0', false}, {'Z', 'и', false}, {'_', 'a', false},
+		{' ', 'a', false}, {'e', '́', true}, {'́', '话', true},
+	} {
+		if got := Joined(c.a, c.b); got != c.want {
+			t.Errorf("Joined(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+	r, err := New(map[string]string{"0412 345 678": "0499 000 111"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Apply("电话0412 345 678 and x0412 345 678"); got != "电话0499 000 111 and x0412 345 678" {
+		t.Errorf("Apply = %q", got)
+	}
+}

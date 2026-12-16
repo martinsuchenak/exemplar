@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/martinsuchenak/exemplar/internal/textswap"
 )
 
 // leftovers counts the originals still in text, an anonymised file's text:
@@ -18,39 +20,24 @@ import (
 //
 // Each value is looked for only where its rarest run of letters and digits
 // stands (see runIndex), so a file of many values costs about one pass per
-// value's few places, not one per value over the whole text.
-func leftovers(text string, originals, fakes []string, exact map[string]bool) int {
-	lower := foldSameLength(text)
-	folded := newRunIndex(lower)
-	written := newRunIndex(text)
-
-	var covers [][2]int
+// value's few places, not one per value over the whole text. The texts are
+// read one at a time, and only the runs of the values are indexed, so the
+// memory held beyond a lower-cased copy of one text grows with the places
+// the values stand, not with the text.
+func leftovers(texts []string, originals, fakes []string, exact map[string]bool) int {
+	isFake := map[string]bool{}
+	foldedFakes := make([]string, 0, len(fakes))
 	for _, f := range fakes {
 		f = foldSameLength(f)
-		for _, at := range folded.places(f) {
-			covers = append(covers, [2]int{at, at + len(f)})
-		}
+		isFake[f] = true
+		foldedFakes = append(foldedFakes, f)
 	}
-	sort.Slice(covers, func(i, j int) bool { return covers[i][0] < covers[j][0] })
-	// reach[i] is the furthest end of covers[0..i], so the cover starting
-	// at or before a place that reaches furthest is found by one search.
-	reach := make([]int, len(covers))
-	for i, c := range covers {
-		reach[i] = c[1]
-		if i > 0 && reach[i-1] > c[1] {
-			reach[i] = reach[i-1]
-		}
+	// One key per original to look for: folded, or as written for exact.
+	type want struct {
+		orig, key string
 	}
-	covered := func(start, end int) bool {
-		i := sort.Search(len(covers), func(i int) bool { return covers[i][0] > start }) - 1
-		return i >= 0 && reach[i] >= end
-	}
-
-	isFake := map[string]bool{}
-	for _, f := range fakes {
-		isFake[foldSameLength(f)] = true
-	}
-	count := 0
+	var wants []want
+	var foldedValues, writtenValues []string
 	seen := map[string]bool{}
 	for _, o := range originals {
 		key := foldSameLength(o)
@@ -61,20 +48,67 @@ func leftovers(text string, originals, fakes []string, exact map[string]bool) in
 			continue
 		}
 		seen[key] = true
-		var places []int
+		wants = append(wants, want{o, key})
 		if exact[o] {
-			places = append(written.places(o), written.places(strings.ToUpper(o))...)
+			writtenValues = append(writtenValues, o, strings.ToUpper(o))
 		} else {
-			places = folded.places(key)
+			foldedValues = append(foldedValues, key)
 		}
-		for _, at := range places {
-			if !covered(at, at+len(key)) {
-				count++
-				break
+	}
+	if len(wants) == 0 {
+		return 0
+	}
+	foldedValues = append(foldedValues, foldedFakes...)
+
+	left := map[string]bool{}
+	for _, text := range texts {
+		folded := newRunIndex(foldSameLength(text), foldedValues)
+		var written runIndex
+		if len(writtenValues) > 0 {
+			written = newRunIndex(text, writtenValues)
+		}
+
+		var covers [][2]int
+		for _, f := range foldedFakes {
+			for _, at := range folded.places(f) {
+				covers = append(covers, [2]int{at, at + len(f)})
+			}
+		}
+		sort.Slice(covers, func(i, j int) bool { return covers[i][0] < covers[j][0] })
+		// reach[i] is the furthest end of covers[0..i], so the cover
+		// starting at or before a place that reaches furthest is found by
+		// one search.
+		reach := make([]int, len(covers))
+		for i, c := range covers {
+			reach[i] = c[1]
+			if i > 0 && reach[i-1] > c[1] {
+				reach[i] = reach[i-1]
+			}
+		}
+		covered := func(start, end int) bool {
+			i := sort.Search(len(covers), func(i int) bool { return covers[i][0] > start }) - 1
+			return i >= 0 && reach[i] >= end
+		}
+
+		for _, w := range wants {
+			if left[w.key] {
+				continue
+			}
+			var places []int
+			if exact[w.orig] {
+				places = append(written.places(w.orig), written.places(strings.ToUpper(w.orig))...)
+			} else {
+				places = folded.places(w.key)
+			}
+			for _, at := range places {
+				if !covered(at, at+len(w.key)) {
+					left[w.key] = true
+					break
+				}
 			}
 		}
 	}
-	return count
+	return len(left)
 }
 
 // foldSameLength lower-cases s rune by rune, keeping a rune whose lower
@@ -105,12 +139,19 @@ type runIndex struct {
 	at   map[string][]int
 }
 
-func newRunIndex(text string) runIndex {
-	x := runIndex{text: text, at: map[string][]int{}}
-	for _, r := range alnumRuns(text) {
-		w := text[r[0]:r[1]]
-		x.at[w] = append(x.at[w], r[0])
+// newRunIndex indexes the runs of text that are runs of values: the only
+// ones places looks up.
+func newRunIndex(text string, values []string) runIndex {
+	needed := map[string]bool{}
+	for _, v := range values {
+		forRuns(v, func(start, end int) { needed[v[start:end]] = true })
 	}
+	x := runIndex{text: text, at: map[string][]int{}}
+	forRuns(text, func(start, end int) {
+		if w := text[start:end]; needed[w] {
+			x.at[w] = append(x.at[w], start)
+		}
+	})
 	return x
 }
 
@@ -157,24 +198,43 @@ func (x runIndex) places(v string) []int {
 func (x runIndex) bounded(start, end int) bool {
 	r1, _ := utf8.DecodeLastRuneInString(x.text[:start])
 	r2, _ := utf8.DecodeRuneInString(x.text[end:])
-	return (start == 0 || !isAlnum(r1)) && (end == len(x.text) || !isAlnum(r2))
+	first, _ := utf8.DecodeRuneInString(x.text[start:])
+	last, _ := utf8.DecodeLastRuneInString(x.text[:end])
+	return (start == 0 || !glued(r1, first)) && (end == len(x.text) || !glued(last, r2))
 }
 
-// alnumRuns returns the byte spans of s's runs of letters, marks and digits.
+// glued: a and b are letters, marks or digits of one word (textswap.Joined;
+// '_' is not one, so "vancliff" in "vancliff_budget" still counts).
+func glued(a, b rune) bool { return textswap.Joined(a, b) }
+
+// alnumRuns returns the byte spans of s's runs of letters, marks and
+// digits (see forRuns).
 func alnumRuns(s string) [][2]int {
 	var out [][2]int
+	forRuns(s, func(start, end int) { out = append(out, [2]int{start, end}) })
+	return out
+}
+
+// forRuns calls fn with the byte span of each of s's runs of letters, marks
+// and digits, split where textswap would see a word end (a Latin letter or
+// digit beside a letter of another script).
+func forRuns(s string, fn func(start, end int)) {
 	start := -1
+	var prev rune
 	for i, r := range s {
 		switch a := isAlnum(r); {
 		case a && start < 0:
 			start = i
+		case a && !glued(prev, r):
+			fn(start, i)
+			start = i
 		case !a && start >= 0:
-			out = append(out, [2]int{start, i})
+			fn(start, i)
 			start = -1
 		}
+		prev = r
 	}
 	if start >= 0 {
-		out = append(out, [2]int{start, len(s)})
+		fn(start, len(s))
 	}
-	return out
 }

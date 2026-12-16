@@ -241,6 +241,11 @@ func (p *Part) SetText(s string) {
 	p.setEncoded([]byte(s), true)
 }
 
+// SetContent replaces a leaf's content with data, encoded in the part's
+// transfer encoding (quoted-printable when that is none and data is not
+// ASCII), leaving its charset as it is.
+func (p *Part) SetContent(data []byte) { p.setEncoded(data, true) }
+
 // SetBytes replaces a leaf's content with data, base64-encoded.
 func (p *Part) SetBytes(data []byte) {
 	p.Header.Set("Content-Transfer-Encoding", "base64")

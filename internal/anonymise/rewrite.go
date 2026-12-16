@@ -222,7 +222,10 @@ func (e *Engine) rewriteLeaf(ctx context.Context, p *mimetree.Part, rep *replace
 		if ferr != nil {
 			return ferr
 		}
-		p.Body = []byte(text)
+		// Written back in the part's own encoding: a base64 report left as
+		// plain text under its base64 label would not decode, and the count
+		// of what is left could not read it.
+		p.SetContent([]byte(text))
 	case isBodyText(p):
 		text, err := p.Text()
 		if err != nil {

@@ -28,7 +28,7 @@ func TestLeftovers(t *testing.T) {
 		"no letters or digits": {"a -- b", []string{"--"}, []string{"=="}, nil, 1},
 		"a number":             {"ticket INC-0412 345 678", []string{"0412 345 678"}, []string{"0481 990 378"}, nil, 1},
 	} {
-		if got := leftovers(c.text, c.originals, c.fakes, c.exact); got != c.want {
+		if got := leftovers([]string{c.text}, c.originals, c.fakes, c.exact); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
@@ -100,7 +100,7 @@ func TestLeftoversScale(t *testing.T) {
 			fakes = append(fakes, fmt.Sprintf("Fake%d Person%d", i, i), fmt.Sprintf("Company%d", i))
 		}
 		start := time.Now()
-		if got := leftovers(text.String(), originals, fakes, nil); got != 0 {
+		if got := leftovers([]string{text.String()}, originals, fakes, nil); got != 0 {
 			t.Fatalf("leftovers = %d", got)
 		}
 		return time.Since(start)

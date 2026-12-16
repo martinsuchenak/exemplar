@@ -136,7 +136,7 @@ func (o *Output) settle(texts []string, read bool) {
 		o.Unreplaced = dropped
 		return
 	}
-	o.Unreplaced = leftovers(strings.Join(texts, "\n"), originals, fakes, o.found.exact)
+	o.Unreplaced = leftovers(texts, originals, fakes, o.found.exact)
 }
 
 // ReportLine is one replacement. It holds original data: show it to the

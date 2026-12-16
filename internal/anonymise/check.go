@@ -330,7 +330,10 @@ func emailText(ctx context.Context, data []byte, depth int, all bool) ([]string,
 		case isBodyText(p):
 			if t, err := p.Text(); err == nil {
 				if all && mt == "text/html" {
-					t, _, _ = decodeRefs(t)
+					// As an HTML page: what the rewrite runs over, and
+					// what detection read (see htmlDoc.wholeTexts).
+					out = append(out, decodeHTMLRefs(t), htmlText(t))
+					return
 				}
 				out = append(out, t)
 			}

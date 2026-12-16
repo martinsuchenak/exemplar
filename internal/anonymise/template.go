@@ -177,8 +177,7 @@ func (d *tplDoc) wholeTexts() []string {
 	var out []string
 	for _, s := range d.segs {
 		if s.kind == tplLiteral && d.html {
-			dec, _, _ := decodeRefs(d.text[s.start:s.end])
-			out = append(out, dec)
+			out = append(out, decodeHTMLRefs(d.text[s.start:s.end]))
 		}
 	}
 	for _, t := range d.texts() {

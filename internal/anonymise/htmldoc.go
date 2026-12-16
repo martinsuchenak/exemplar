@@ -27,11 +27,12 @@ func parseHTML(_, text string) (doc, error) { return htmlDoc{text}, nil }
 
 func (d htmlDoc) texts() []docText { return []docText{{value: htmlPageText(d.text)}} }
 
-// wholeTexts is the page whole, references decoded as applyHTML decodes
-// them, for the count of what is left (see outputText).
+// wholeTexts is what the rewrite runs over, for the count of what is left
+// (see outputText): the page whole, references decoded as applyHTML decodes
+// them, and the text detection reads, where a name split by an inline tag
+// ("Priya <b>Okonkwo</b>") stands whole though the rewrite cannot reach it.
 func (d htmlDoc) wholeTexts() []string {
-	dec, _, _ := decodeRefs(d.text)
-	return []string{dec}
+	return []string{decodeHTMLRefs(d.text), htmlPageText(d.text)}
 }
 
 func (d htmlDoc) rewrite(rep *replacer) (string, error) { return applyHTML(d.text, rep), nil }
@@ -95,14 +96,33 @@ func applyHTML(doc string, rep *replacer) string {
 	return b.String()
 }
 
+// decodeHTMLRefs decodes the character references in s as decodeRefs does,
+// without the maps back to s.
+func decodeHTMLRefs(s string) string {
+	if !strings.Contains(s, "&") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	last := 0
+	for _, m := range charRefs.FindAllStringIndex(s, -1) {
+		b.WriteString(s[last:m[0]])
+		b.WriteString(html.UnescapeString(s[m[0]:m[1]]))
+		last = m[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
 // decodeRefs decodes the character references in s. For each byte of the
 // result, starts holds where the character it belongs to starts in s, and
 // ends[k+1] where the character holding byte k ends, so a range of the
 // result maps back to whole characters of s.
 func decodeRefs(s string) (string, []int, []int) {
 	var b strings.Builder
-	var starts, ends []int
-	ends = append(ends, 0)
+	b.Grow(len(s))
+	starts := make([]int, 0, len(s)+1)
+	ends := make([]int, 1, len(s)+1)
 	add := func(text string, from, to int) {
 		for range len(text) {
 			starts, ends = append(starts, from), append(ends, to)

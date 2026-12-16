@@ -276,17 +276,20 @@ func (r *Replacer) check(s string, start, end int) (string, bool) {
 	return e.to, true
 }
 
-// looseBoundary: no letter or digit right before or after the match.
+// looseBoundary: no letter or digit of the same word right before or after
+// the match (see Joined).
 func looseBoundary(s string, start, end int) bool {
 	if start > 0 {
 		r, _ := utf8.DecodeLastRuneInString(s[:start])
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		first, _ := utf8.DecodeRuneInString(s[start:])
+		if Joined(r, first) {
 			return false
 		}
 	}
 	if end < len(s) {
 		r, _ := utf8.DecodeRuneInString(s[end:])
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		last, _ := utf8.DecodeLastRuneInString(s[:end])
+		if Joined(last, r) {
 			return false
 		}
 	}
@@ -295,6 +298,44 @@ func looseBoundary(s string, start, end int) bool {
 
 func isWord(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+// Joined reports whether a and b, side by side, are one word ('_' is left
+// to the caller). Digits and
+// Latin letters join each other, as do letters of other scripts, and a mark
+// joins anything; but a Latin letter or digit does not join a letter of
+// another script. Chinese, Japanese and Thai put no space between words,
+// and other scripts often glue a label to a number, so "电话0412 345 678"
+// and "Телефон0412 345 678" hold the phone number as a word of its own,
+// as Go's \b (ASCII only) and so the detector's patterns already read it.
+func Joined(a, b rune) bool {
+	ca, cb := wordClass(a), wordClass(b)
+	if ca == 0 || cb == 0 {
+		return false
+	}
+	return ca == 3 || cb == 3 || ca == cb
+}
+
+// wordClass: 0 not a word rune, 1 a digit or Latin letter, 2 a letter
+// of another script, 3 a mark.
+func wordClass(r rune) int {
+	switch {
+	case r < utf8.RuneSelf:
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return 1
+		}
+		return 0
+	case unicode.IsMark(r):
+		return 3
+	case unicode.IsDigit(r):
+		return 1
+	case unicode.IsLetter(r):
+		if unicode.Is(unicode.Latin, r) {
+			return 1
+		}
+		return 2
+	}
+	return 0
 }
 
 // domainRe matches a domain name: dotted labels, the last starting with a
@@ -319,7 +360,8 @@ func boundaryBefore(s string, i int, domain bool) bool {
 	if r == '@' || r == '.' {
 		return domain
 	}
-	return !isWord(r) && r != '-'
+	first, _ := utf8.DecodeRuneInString(s[i:])
+	return !Joined(r, first) && r != '_' && r != '-'
 }
 
 // boundaryAfter: not followed by a word character, '@', '-' or '.' + word.
@@ -328,7 +370,8 @@ func boundaryAfter(s string, i int) bool {
 		return true
 	}
 	r, n := utf8.DecodeRuneInString(s[i:])
-	if isWord(r) || r == '@' || r == '-' {
+	last, _ := utf8.DecodeLastRuneInString(s[:i])
+	if Joined(last, r) || r == '_' || r == '@' || r == '-' {
 		return false
 	}
 	if r == '.' && i+n < len(s) {

@@ -222,6 +222,30 @@ version without one); see [docs/development.md](docs/development.md#releasing).
     to it for (`Lane-2024.pdf`, `vancliff_budget_2024.xlsx`). It now
     lists file names and identifiers kept from the original, as
     `identifier`.
+- Problems a ninth Strix scan found:
+  - Surnames with an apostrophe (`O’Sullivan`, `O’Brien`) were not found
+    when typed with the typographic apostrophe word processors and mail
+    clients use, or written `&#8217;` in HTML. They now are.
+  - A number glued to a word of another script (`电话0412 345 678`,
+    `卡号4111 1111 1111 1111`, `Телефон…`) was found but not replaced, and
+    not counted as left over. A word of another script now ends a word
+    for the replacement and the count, as it does for the patterns.
+  - A name split by an inline HTML tag (`Priya <b>Okonkwo</b>`) was found
+    but neither replaced nor counted. It is now counted as unreplaced, in
+    pages and in emails' HTML bodies.
+  - A base64 delivery report (`message/delivery-status`) was written back
+    as plain text under its base64 label, so it could not be decoded and
+    what was left in it was not counted. It keeps its encoding now.
+  - The Presidio client followed redirects, sending the text again to
+    whatever host a 307 or 308 named. It follows none now.
+  - An answer from Presidio with far more entities than its text could
+    hold was kept for every chunk, so a hostile service could fill memory.
+    Such an answer now fails the file.
+  - Anonymising a large text took about 30 times its size in memory with
+    the built-in detector. The name finder now reads at most 1 MiB at a
+    time and sizes its word list once, and the unreplaced count indexes
+    only the values' words: a 48 MB text peaks at about 580 MB instead of
+    1.5 GB. `exemplar.nomad` sets `GOMEMLIMIT` to 90% of the task's memory.
 
 ### Changed
 

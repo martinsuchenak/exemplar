@@ -281,7 +281,9 @@ starts first, sharing a bridge network so exemplar reaches it on
 service discovery, with a `/health` check. It takes uploads of up to
 100 MiB (`MAX_INGEST_MB`) and holds `runs` of them at once (4 by default).
 Memory follows `runs`: 1 GiB per run for exemplar, about 4 GiB with 4
-(`-var runs=2` asks for 2 GiB). With Presidio, it gets a worker for each
+(`-var runs=2` asks for 2 GiB), and the job sets `GOMEMLIMIT` to 90% of
+it, so Go's collector works harder near the limit instead of letting
+garbage grow to twice what is live. With Presidio, it gets a worker for each
 run and 1.25 GiB plus 768 MiB per worker more, about 8.3 GiB together with
 4. Raise
 `MAX_INGEST_MB` only with exemplar's memory. The job always sets
